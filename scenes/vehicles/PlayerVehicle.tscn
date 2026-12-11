@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicles/PlayerVehicle.gd" id="1_j6xh0"]
+
+[node name="PlayerVehicle" type="CharacterBody3D" unique_id=576737745]
+script = ExtResource("1_j6xh0")

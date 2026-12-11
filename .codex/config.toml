@@ -1,0 +1,15 @@
+[mcp_servers.godot]
+command = "npx"
+args = [
+  "-y",
+  "@shin2344234/godot-mcp@0.1.2",
+  "--project",
+  "C:\\Users\\anujb\\OneDrive\\Desktop\\street-line"
+]
+env = { GODOT_PATH = "C:\\Users\\anujb\\AppData\\Local\\Temp\\Godot_v4.8-stable\\Godot_v4.8-stable_win64.exe" }
+
+[mcp_servers.godot.tools.godot_files_write]
+approval_mode = "approve"
+
+[mcp_servers.godot.tools.godot_game_eval]
+approval_mode = "approve"

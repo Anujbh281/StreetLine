@@ -1,0 +1,11 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+.godot/
+.export/
+exports/
+*.tmp
+*.log
+Thumbs.db
+.DS_Store
+Downtown_City_MegaKit_Standard_.zip

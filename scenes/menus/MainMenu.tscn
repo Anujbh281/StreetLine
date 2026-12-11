@@ -1,0 +1,12 @@
+[gd_scene format=3 uid="uid://pbly48317uy0"]
+
+[ext_resource type="Script" uid="uid://bbcslu32dnatr" path="res://scripts/ui/CarSelection.gd" id="1_wlpbi"]
+
+[node name="MainMenu" type="Control" unique_id=416581035]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_wlpbi")

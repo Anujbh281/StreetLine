@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://qph7hnuaudyw"]
+
+[ext_resource type="Script" uid="uid://cpe84ap8w4eki" path="res://scripts/world/DowntownCity.gd" id="1_u1xfj"]
+
+[node name="Main" type="Node" unique_id=368368008]
+script = ExtResource("1_u1xfj")
