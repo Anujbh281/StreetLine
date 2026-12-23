@@ -1,0 +1,1117 @@
+extends Node3D
+class_name BaseTrack
+
+## Base procedural track providing seam-free y=0.0 collision, surface detection,
+## real path spline data (for Minimap, Checkpoints & AI), MultiMesh guardrails,
+## rumble curbs, streetlights with ground pools, detailed layered buildings,
+## start/finish gantries, ACES lighting/fog, and a 4-car spawn grid.
+
+var track_id: String = "circuit"
+var is_closed_loop: bool = true
+var road_half_width: float = 9.0
+var shoulder_half_width: float = 12.5
+var path_points: PackedVector3Array = PackedVector3Array()
+var checkpoint_indices: Array[int] = []
+var spawn_slots: Array[Transform3D] = []
+var total_track_length: float = 0.0
+var finish_position: Vector3 = Vector3.ZERO
+var finish_forward: Vector3 = Vector3.FORWARD
+var ground_aabb: AABB = AABB()
+
+# Track mood tuning (override in subclasses before spawning buildings/lights)
+var building_emission_energy: float = 1.0
+var building_accent_palette: Array[Color] = [
+	Color("#38BDF8"),
+	Color("#A855F7"),
+	Color("#FACC15"),
+	Color("#FB7185"),
+]
+
+var _asphalt_mat: StandardMaterial3D
+var _shoulder_mat: StandardMaterial3D
+var _ground_mat: StandardMaterial3D
+var _curb_red_mat: StandardMaterial3D
+var _curb_white_mat: StandardMaterial3D
+var _barrier_mat: StandardMaterial3D
+var _barrier_cap_mat: StandardMaterial3D
+var _accent_glow_mat: StandardMaterial3D
+var _line_mat: StandardMaterial3D
+var _dash_line_mat: StandardMaterial3D
+var _double_yellow_mat: StandardMaterial3D
+var _checkered_mat: StandardMaterial3D
+var _window_mats_cache: Dictionary = {}
+var _race_controller: Node
+
+
+func _ready() -> void:
+	_build_common_materials()
+	_build_track_geometry()
+	_compute_total_length()
+	_attach_race_controller()
+
+
+func _build_common_materials() -> void:
+	# 256x256 procedural weathered asphalt with aggregate grain, tire wear & normal detail.
+	var res := 256
+	var albedo_img := Image.create(res, res, false, Image.FORMAT_RGBA8)
+	var rough_img := Image.create(res, res, false, Image.FORMAT_RGBA8)
+	var height_img := Image.create(res, res, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+
+	for y in res:
+		for x in res:
+			var u := float(x) / float(res)
+			var v_t := float(y) / float(res)
+			var fine := rng.randf_range(-0.042, 0.042)
+			var patch := sin(v_t * TAU * 2.0 + sin(u * TAU * 3.0) * 0.8) * 0.012
+			# Subtle dual tire-track sheen bands
+			var wear := exp(-pow((u - 0.28) / 0.10, 2.0)) + exp(-pow((u - 0.72) / 0.10, 2.0))
+			# Subtle edge darkening near curbs/shoulders
+			var edge_dark := pow(absf(u - 0.5) * 2.0, 4.0) * 0.045
+			var base := clampf(0.16 + fine + patch - wear * 0.026 - edge_dark, 0.08, 0.24)
+			albedo_img.set_pixel(x, y, Color(base, base * 1.03, base * 1.10, 1.0))
+
+			# Tire tracks are slightly smoother so lamps & sunset gleam naturally!
+			var r_val := clampf(0.84 + fine * 0.7 - wear * 0.26 + edge_dark * 0.8, 0.42, 0.96)
+			rough_img.set_pixel(x, y, Color(r_val, r_val, r_val, 1.0))
+
+			var h_val := clampf(0.5 + fine * 4.5 + patch * 2.0, 0.0, 1.0)
+			height_img.set_pixel(x, y, Color(h_val, h_val, h_val, 1.0))
+
+	height_img.bump_map_to_normal_map(2.2)
+
+	_asphalt_mat = StandardMaterial3D.new()
+	_asphalt_mat.albedo_texture = ImageTexture.create_from_image(albedo_img)
+	_asphalt_mat.roughness_texture = ImageTexture.create_from_image(rough_img)
+	_asphalt_mat.normal_enabled = true
+	_asphalt_mat.normal_texture = ImageTexture.create_from_image(height_img)
+	_asphalt_mat.normal_scale = 0.55
+	_asphalt_mat.roughness = 1.0
+	_asphalt_mat.metallic = 0.04
+
+	# Textured concrete shoulder / apron
+	var s_img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	var srng := RandomNumberGenerator.new()
+	srng.seed = 5151
+	for y in 128:
+		for x in 128:
+			var g := srng.randf_range(-0.025, 0.025)
+			var seam := -0.04 if (y % 64 < 2) else 0.0
+			var sv := clampf(0.30 + g + seam, 0.16, 0.42)
+			s_img.set_pixel(x, y, Color(sv, sv * 0.99, sv * 1.03, 1.0))
+	_shoulder_mat = StandardMaterial3D.new()
+	_shoulder_mat.albedo_texture = ImageTexture.create_from_image(s_img)
+	_shoulder_mat.roughness = 0.90
+
+	_ground_mat = StandardMaterial3D.new()
+	_ground_mat.albedo_color = Color(0.14, 0.19, 0.18)
+	_ground_mat.roughness = 0.97
+
+	_curb_red_mat = StandardMaterial3D.new()
+	_curb_red_mat.albedo_color = Color("#E11D48")
+	_curb_red_mat.roughness = 0.62
+
+	_curb_white_mat = StandardMaterial3D.new()
+	_curb_white_mat.albedo_color = Color("#E2E8F0")
+	_curb_white_mat.roughness = 0.68
+
+	_barrier_mat = StandardMaterial3D.new()
+	_barrier_mat.albedo_color = Color("#334155")
+	_barrier_mat.metallic = 0.48
+	_barrier_mat.roughness = 0.42
+
+	_barrier_cap_mat = StandardMaterial3D.new()
+	_barrier_cap_mat.albedo_color = Color("#64748B")
+	_barrier_cap_mat.metallic = 0.55
+	_barrier_cap_mat.roughness = 0.34
+
+	_accent_glow_mat = StandardMaterial3D.new()
+	_accent_glow_mat.albedo_color = Color("#38BDF8")
+	_accent_glow_mat.emission_enabled = true
+	_accent_glow_mat.emission = Color("#38BDF8")
+	_accent_glow_mat.emission_energy_multiplier = 2.0
+
+	_line_mat = StandardMaterial3D.new()
+	_line_mat.albedo_color = Color(0.95, 0.96, 0.98, 0.92)
+	_line_mat.roughness = 0.68
+
+	# Crisp dashed lane divider alpha texture
+	var d_img := Image.create(32, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		var a := 0.92 if y < 34 else 0.0
+		for x in 32:
+			d_img.set_pixel(x, y, Color(0.95, 0.97, 1.0, a))
+	_dash_line_mat = StandardMaterial3D.new()
+	_dash_line_mat.albedo_texture = ImageTexture.create_from_image(d_img)
+	_dash_line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_dash_line_mat.roughness = 0.65
+
+	# Crisp double yellow centerline texture
+	var dy_img := Image.create(64, 16, false, Image.FORMAT_RGBA8)
+	for y in 16:
+		for x in 64:
+			var is_line := (x >= 6 and x <= 24) or (x >= 40 and x <= 58)
+			dy_img.set_pixel(x, y, Color("#FACC15") if is_line else Color(0, 0, 0, 0))
+	_double_yellow_mat = StandardMaterial3D.new()
+	_double_yellow_mat.albedo_texture = ImageTexture.create_from_image(dy_img)
+	_double_yellow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_double_yellow_mat.roughness = 0.62
+
+	# Checkered start/finish line texture
+	var ch_img := Image.create(256, 32, false, Image.FORMAT_RGBA8)
+	for y in 32:
+		for x in 256:
+			var is_w := (((x / 16) + (y / 16)) % 2) == 0
+			ch_img.set_pixel(x, y, Color("#F8FAFC") if is_w else Color("#0F172A"))
+	_checkered_mat = StandardMaterial3D.new()
+	_checkered_mat.albedo_texture = ImageTexture.create_from_image(ch_img)
+	_checkered_mat.roughness = 0.66
+
+
+## Override in subclasses to construct unique geometry, lighting, path_points & spawn_slots.
+func _build_track_geometry() -> void:
+	pass
+
+
+## Optional override for dynamic drag tree lights & length adjustments.
+func set_drag_tree_stage(_stage: int) -> void:
+	pass
+
+
+func get_surface_info(world_pos: Vector3) -> Dictionary:
+	if path_points.size() < 2:
+		return {"name": "ASPHALT", "grip": 1.0, "drag": 1.0}
+	var p2 := Vector2(world_pos.x, world_pos.z)
+	var min_d := _distance_to_path_2d(p2)
+	if min_d <= road_half_width:
+		return {"name": "ASPHALT", "grip": 1.0, "drag": 1.0}
+	elif min_d <= shoulder_half_width:
+		return {"name": "SHOULDER", "grip": 0.90, "drag": 1.18}
+	return {"name": "OFF-ROAD", "grip": 0.78, "drag": 1.65}
+
+
+func _distance_to_path_2d(p: Vector2) -> float:
+	var n := path_points.size()
+	var seg_count := n if is_closed_loop else (n - 1)
+	var best := 99999.0
+	for i in seg_count:
+		var a3 := path_points[i]
+		var b3 := path_points[(i + 1) % n]
+		var a := Vector2(a3.x, a3.z)
+		var b := Vector2(b3.x, b3.z)
+		var ab := b - a
+		var len_sq := ab.length_squared()
+		var t := 0.0 if len_sq < 0.0001 else clampf((p - a).dot(ab) / len_sq, 0.0, 1.0)
+		var closest := a + ab * t
+		best = minf(best, p.distance_to(closest))
+	return best
+
+
+func get_checkpoint_positions() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for idx in checkpoint_indices:
+		if idx >= 0 and idx < path_points.size():
+			out.append(path_points[idx])
+	return out
+
+
+func _compute_total_length() -> void:
+	total_track_length = 0.0
+	var n := path_points.size()
+	if n < 2:
+		return
+	var seg_count := n if is_closed_loop else (n - 1)
+	for i in seg_count:
+		total_track_length += path_points[i].distance_to(path_points[(i + 1) % n])
+
+
+func _attach_race_controller() -> void:
+	var rc_script := load("res://scripts/racing/RaceController.gd")
+	if rc_script == null:
+		return
+	_race_controller = Node.new()
+	_race_controller.name = "RaceController"
+	_race_controller.set_script(rc_script)
+	add_child(_race_controller)
+	_race_controller.call("setup", self)
+
+
+# ==============================================================================
+# SHARED PROCEDURAL GEOMETRY HELPERS
+# ==============================================================================
+
+func _build_flat_ground(half_extent: float, ground_color: Color) -> void:
+	_build_ground_box(Vector3.ZERO, Vector2(half_extent * 2.0, half_extent * 2.0), ground_color)
+
+
+func _build_dynamic_ground_for_path(pts: PackedVector3Array, ground_color: Color, padding: float = 260.0) -> void:
+	if pts.is_empty():
+		_build_flat_ground(600.0, ground_color)
+		return
+	var min_x := pts[0].x
+	var max_x := pts[0].x
+	var min_z := pts[0].z
+	var max_z := pts[0].z
+	for p in pts:
+		min_x = minf(min_x, p.x)
+		max_x = maxf(max_x, p.x)
+		min_z = minf(min_z, p.z)
+		max_z = maxf(max_z, p.z)
+	var center := Vector3((min_x + max_x) * 0.5, 0.0, (min_z + max_z) * 0.5)
+	var size_xz := Vector2((max_x - min_x) + padding * 2.0, (max_z - min_z) + padding * 2.0)
+	_build_ground_box(center, size_xz, ground_color)
+
+
+func _build_ground_box(center_xz: Vector3, size_xz: Vector2, ground_color: Color) -> void:
+	_ground_mat.albedo_color = ground_color
+	var body := StaticBody3D.new()
+	body.name = "ContinuousGround"
+	body.collision_layer = 1
+	body.collision_mask = 1
+	add_child(body)
+
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(size_xz.x, 1.0, size_xz.y)
+	shape.shape = box
+	shape.position = Vector3(center_xz.x, -0.5, center_xz.z)
+	body.add_child(shape)
+
+	ground_aabb = AABB(
+		Vector3(center_xz.x - size_xz.x * 0.5, -1.0, center_xz.z - size_xz.y * 0.5),
+		Vector3(size_xz.x, 1.0, size_xz.y)
+	)
+
+	var mesh_inst := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = size_xz
+	mesh_inst.mesh = plane
+	mesh_inst.material_override = _ground_mat
+	mesh_inst.position = Vector3(center_xz.x, -0.06, center_xz.z)
+	body.add_child(mesh_inst)
+
+
+func get_nearest_respawn_transform(world_pos: Vector3) -> Transform3D:
+	if path_points.size() < 2:
+		return Transform3D(Basis.IDENTITY, Vector3(0.0, 0.25, 0.0))
+	var n := path_points.size()
+	var best_i := 0
+	var best_d := INF
+	var p2 := Vector2(world_pos.x, world_pos.z)
+	for i in n:
+		var pt := path_points[i]
+		var d := p2.distance_squared_to(Vector2(pt.x, pt.z))
+		if d < best_d:
+			best_d = d
+			best_i = i
+	var next_i := (best_i + 1) % n if is_closed_loop else mini(best_i + 1, n - 1)
+	var prev_i := (best_i - 1 + n) % n if is_closed_loop else maxi(best_i - 1, 0)
+	var fwd := path_points[next_i] - path_points[prev_i]
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		fwd = Vector3.FORWARD
+	fwd = fwd.normalized()
+	var yaw := atan2(-fwd.x, -fwd.z)
+	var spawn_p := Vector3(path_points[best_i].x, 0.25, path_points[best_i].z)
+	return Transform3D(Basis(Vector3.UP, yaw), spawn_p)
+
+
+func _build_ribbon_mesh(
+	pts: PackedVector3Array,
+	half_w: float,
+	y_height: float,
+	mat: Material,
+	closed: bool,
+	uv_tile: float = 0.06,
+	lateral_offset: float = 0.0
+) -> MeshInstance3D:
+	var n := pts.size()
+	var seg_count := n if closed else (n - 1)
+	if seg_count < 1:
+		return null
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var dist := 0.0
+	for i in seg_count + 1:
+		var idx := i % n
+		var prev_idx := (i - 1 + n) % n if (closed or i > 0) else 0
+		var next_idx := (i + 1) % n if (closed or i < n - 1) else n - 1
+		var tangent := (pts[next_idx] - pts[prev_idx])
+		tangent.y = 0.0
+		if tangent.length_squared() < 0.0001:
+			tangent = Vector3.FORWARD
+		tangent = tangent.normalized()
+		var right := tangent.cross(Vector3.UP).normalized()
+
+		if i > 0:
+			dist += pts[idx].distance_to(pts[(i - 1) % n])
+
+		var center_p := Vector3(pts[idx].x, y_height, pts[idx].z) + right * lateral_offset
+		var p_left := center_p - right * half_w
+		var p_right := center_p + right * half_w
+		var v_coord := dist * uv_tile
+		st.set_normal(Vector3.UP)
+		st.set_uv(Vector2(0.0, v_coord))
+		st.add_vertex(p_left)
+		st.set_normal(Vector3.UP)
+		st.set_uv(Vector2(1.0, v_coord))
+		st.add_vertex(p_right)
+
+	for i in seg_count:
+		var base := i * 2
+		st.add_index(base)
+		st.add_index(base + 2)
+		st.add_index(base + 1)
+		st.add_index(base + 1)
+		st.add_index(base + 2)
+		st.add_index(base + 3)
+
+	st.generate_tangents()
+	var mesh := st.commit()
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(inst)
+	return inst
+
+
+## Adds crisp cinematic highway lane markings (double yellow center, dashed lanes & white edge lines).
+func _build_road_markings(pts: PackedVector3Array, half_w: float, closed: bool, double_center: bool = true) -> void:
+	if double_center:
+		_build_ribbon_mesh(pts, 0.34, 0.015, _double_yellow_mat, closed, 0.08, 0.0)
+	else:
+		_build_ribbon_mesh(pts, 0.14, 0.015, _dash_line_mat, closed, 0.07, 0.0)
+
+	# Outer solid edge stripes
+	_build_ribbon_mesh(pts, 0.14, 0.015, _line_mat, closed, 0.05, -(half_w - 0.55))
+	_build_ribbon_mesh(pts, 0.14, 0.015, _line_mat, closed, 0.05, (half_w - 0.55))
+
+	# Dashed sub-lane dividers on wide roads
+	if half_w >= 8.5:
+		_build_ribbon_mesh(pts, 0.12, 0.015, _dash_line_mat, closed, 0.085, -half_w * 0.5)
+		_build_ribbon_mesh(pts, 0.12, 0.015, _dash_line_mat, closed, 0.085, half_w * 0.5)
+
+
+func _build_ribbon_guardrails(
+	pts: PackedVector3Array,
+	offset_from_center: float,
+	closed: bool,
+	with_curbs: bool = true,
+	curb_offset: float = -1.0,
+	rail_height: float = 1.25,
+	reflector_color: Color = Color("#FACC15")
+) -> void:
+	var n := pts.size()
+	var seg_count := n if closed else (n - 1)
+	var barriers := StaticBody3D.new()
+	barriers.name = "TrackGuardrails"
+	barriers.collision_layer = 1
+	barriers.collision_mask = 1
+	add_child(barriers)
+
+	var c_off := offset_from_center - 1.2 if curb_offset < 0.0 else curb_offset
+	var wall_xforms: Array[Transform3D] = []
+	var cap_xforms: Array[Transform3D] = []
+	var curb_even_xforms: Array[Transform3D] = []
+	var curb_odd_xforms: Array[Transform3D] = []
+	var reflector_xforms: Array[Transform3D] = []
+
+	for i in seg_count:
+		var a := pts[i]
+		var b := pts[(i + 1) % n]
+		var delta := b - a
+		delta.y = 0.0
+		var seg_len := delta.length()
+		if seg_len < 0.5:
+			continue
+		var fwd := delta / seg_len
+		var right := fwd.cross(Vector3.UP).normalized()
+		var mid := (a + b) * 0.5
+		var yaw := atan2(-fwd.x, -fwd.z)
+		var rot_b := Basis(Vector3.UP, yaw)
+
+		for side: float in [-1.0, 1.0]:
+			var wall_pos := mid + right * (side * offset_from_center) + Vector3.UP * (rail_height * 0.5)
+			var col := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(0.68, rail_height + 0.55, seg_len + 0.40)
+			col.shape = box
+			col.position = wall_pos
+			col.rotation.y = yaw
+			barriers.add_child(col)
+
+			wall_xforms.append(Transform3D(rot_b.scaled_local(Vector3(0.52, rail_height, seg_len + 0.16)), wall_pos))
+			# Raised concrete/metallic top rail cap
+			var cap_pos := mid + right * (side * offset_from_center) + Vector3.UP * (rail_height + 0.08)
+			cap_xforms.append(Transform3D(rot_b.scaled_local(Vector3(0.66, 0.16, seg_len + 0.18)), cap_pos))
+
+			# Reflective safety cat-eye tab facing the road
+			if i % 2 == 0:
+				var ref_pos := mid + right * (side * (offset_from_center - 0.30)) + Vector3.UP * (rail_height * 0.72)
+				reflector_xforms.append(Transform3D(rot_b.scaled_local(Vector3(0.08, 0.16, 0.85)), ref_pos))
+
+			if with_curbs:
+				var curb_pos := mid + right * (side * c_off) + Vector3.UP * 0.012
+				var cx := Transform3D(rot_b.scaled_local(Vector3(1.10, 0.024, seg_len + 0.06)), curb_pos)
+				if i % 2 == 0:
+					curb_even_xforms.append(cx)
+				else:
+					curb_odd_xforms.append(cx)
+
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = Vector3.ONE
+	_add_multimesh("BarrierWalls", box_mesh, _barrier_mat, wall_xforms, false)
+	_add_multimesh("BarrierCaps", box_mesh, _barrier_cap_mat, cap_xforms, false)
+	if with_curbs:
+		_add_multimesh("CurbsPrimary", box_mesh, _curb_red_mat, curb_even_xforms, false)
+		_add_multimesh("CurbsSecondary", box_mesh, _curb_white_mat, curb_odd_xforms, false)
+	if not reflector_xforms.is_empty():
+		var ref_mat := StandardMaterial3D.new()
+		ref_mat.albedo_color = reflector_color
+		ref_mat.emission_enabled = true
+		ref_mat.emission = reflector_color
+		ref_mat.emission_energy_multiplier = 2.0
+		_add_multimesh("BarrierReflectors", box_mesh, ref_mat, reflector_xforms, false)
+
+
+## MultiMesh roadside streetlights with warm/cool glow heads + painted asphalt light pools.
+func _spawn_streetlights(
+	pts: PackedVector3Array,
+	closed: bool,
+	offset_dist: float,
+	every_n_pts: int = 2,
+	lamp_color: Color = Color("#FFE3A3"),
+	pole_height: float = 8.4,
+	alternate_sides: bool = false
+) -> void:
+	var pole_xforms: Array[Transform3D] = []
+	var arm_xforms: Array[Transform3D] = []
+	var bulb_xforms: Array[Transform3D] = []
+	var pool_xforms: Array[Transform3D] = []
+	var n := pts.size()
+	var step := maxi(1, every_n_pts)
+
+	for i in range(0, n, step):
+		var curr := pts[i]
+		var next := pts[(i + 1) % n] if (closed or i < n - 1) else pts[i - 1]
+		var fwd := (next - curr)
+		if not closed and i == n - 1:
+			fwd = -fwd
+		fwd.y = 0.0
+		if fwd.length_squared() < 0.001:
+			continue
+		fwd = fwd.normalized()
+		var right := fwd.cross(Vector3.UP).normalized()
+		var yaw := atan2(-fwd.x, -fwd.z)
+		var rot_b := Basis(Vector3.UP, yaw)
+
+		var sides: Array[float] = [-1.0, 1.0]
+		if alternate_sides:
+			sides.clear()
+			sides.append(-1.0 if ((i / step) % 2 == 0) else 1.0)
+		for side in sides:
+			var base := curr + right * (side * offset_dist)
+			pole_xforms.append(Transform3D(rot_b.scaled_local(Vector3(0.24, pole_height, 0.24)), base + Vector3.UP * (pole_height * 0.5)))
+			arm_xforms.append(Transform3D(rot_b.scaled_local(Vector3(3.2, 0.18, 0.20)), base - right * (side * 1.45) + Vector3.UP * (pole_height - 0.15)))
+			bulb_xforms.append(Transform3D(rot_b.scaled_local(Vector3(1.25, 0.14, 0.45)), base - right * (side * 2.6) + Vector3.UP * (pole_height - 0.32)))
+			pool_xforms.append(Transform3D(rot_b.scaled_local(Vector3(12.0, 1.0, 14.0)), base - right * (side * 3.8) + Vector3.UP * 0.016))
+
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = Vector3.ONE
+	var pole_mat := StandardMaterial3D.new()
+	pole_mat.albedo_color = Color("#1E293B")
+	pole_mat.metallic = 0.7
+	pole_mat.roughness = 0.38
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.albedo_color = lamp_color.lightened(0.35)
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = lamp_color
+	bulb_mat.emission_energy_multiplier = 3.2
+
+	_add_multimesh("StreetlightPoles", box_mesh, pole_mat, pole_xforms, false)
+	_add_multimesh("StreetlightArms", box_mesh, pole_mat, arm_xforms, false)
+	_add_multimesh("StreetlightBulbs", box_mesh, bulb_mat, bulb_xforms, false)
+
+	# Soft radial light pool texture on asphalt under each streetlight (ultra cheap in GL Compat!)
+	var p_img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			var d := Vector2((x - 31.5) / 31.5, (y - 31.5) / 31.5).length()
+			var alpha := pow(clampf(1.0 - d, 0.0, 1.0), 2.2) * 0.22
+			p_img.set_pixel(x, y, Color(lamp_color.r, lamp_color.g, lamp_color.b, alpha))
+	var pool_mat := StandardMaterial3D.new()
+	pool_mat.albedo_texture = ImageTexture.create_from_image(p_img)
+	pool_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pool_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	pool_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pool_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var pool_mesh := PlaneMesh.new()
+	pool_mesh.size = Vector2.ONE
+	_add_multimesh("StreetlightPools", pool_mesh, pool_mat, pool_xforms, false)
+
+
+func _build_gantry_arch(
+	world_pos: Vector3,
+	fwd: Vector3,
+	width: float,
+	accent_color: Color,
+	checkered: bool = false,
+	node_name: String = "Gantry"
+) -> Node3D:
+	var root := Node3D.new()
+	root.name = node_name
+	root.position = world_pos
+	root.rotation.y = atan2(-fwd.x, -fwd.z)
+	add_child(root)
+
+	var pillar_mat := StandardMaterial3D.new()
+	pillar_mat.albedo_color = Color("#1E293B")
+	pillar_mat.metallic = 0.65
+	pillar_mat.roughness = 0.32
+
+	var banner_mat := StandardMaterial3D.new()
+	banner_mat.albedo_color = Color("#0F172A")
+	banner_mat.metallic = 0.3
+	banner_mat.roughness = 0.45
+
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = accent_color
+	glow_mat.emission_enabled = true
+	glow_mat.emission = accent_color
+	glow_mat.emission_energy_multiplier = 2.8
+
+	var half_w := width * 0.5 + 1.4
+	for side: float in [-1.0, 1.0]:
+		var p := MeshInstance3D.new()
+		var p_box := BoxMesh.new()
+		p_box.size = Vector3(0.85, 8.2, 0.95)
+		p.mesh = p_box
+		p.material_override = pillar_mat
+		p.position = Vector3(side * half_w, 4.1, 0.0)
+		root.add_child(p)
+
+		# Grounded concrete base plinth
+		var plinth := MeshInstance3D.new()
+		var pl_b := BoxMesh.new()
+		pl_b.size = Vector3(1.5, 1.2, 1.6)
+		plinth.mesh = pl_b
+		plinth.material_override = _barrier_cap_mat
+		plinth.position = Vector3(side * half_w, 0.6, 0.0)
+		root.add_child(plinth)
+
+		var strip := MeshInstance3D.new()
+		var s_box := BoxMesh.new()
+		s_box.size = Vector3(0.20, 7.6, 1.02)
+		strip.mesh = s_box
+		strip.material_override = glow_mat
+		strip.position = Vector3(side * (half_w - 0.38 * side), 4.0, 0.0)
+		root.add_child(strip)
+
+	var beam := MeshInstance3D.new()
+	var b_box := BoxMesh.new()
+	b_box.size = Vector3(half_w * 2.0 + 1.0, 1.55, 1.15)
+	beam.mesh = b_box
+	beam.material_override = banner_mat
+	beam.position = Vector3(0.0, 7.85, 0.0)
+	root.add_child(beam)
+
+	for bar_y: float in [7.06, 8.64]:
+		var light_bar := MeshInstance3D.new()
+		var lb := BoxMesh.new()
+		lb.size = Vector3(width + 1.8, 0.20, 1.22)
+		light_bar.mesh = lb
+		light_bar.material_override = glow_mat
+		light_bar.position = Vector3(0.0, bar_y, 0.0)
+		root.add_child(light_bar)
+
+	# Sleek "STREET LINE" signage on the overhead gantry
+	for face_z: float in [0.62, -0.62]:
+		var lbl := Label3D.new()
+		lbl.text = "FINISH" if checkered else "STREET LINE"
+		lbl.font_size = 56
+		lbl.pixel_size = 0.015
+		lbl.modulate = Color.WHITE
+		lbl.position = Vector3(0.0, 7.85, face_z)
+		if face_z < 0.0:
+			lbl.rotation.y = PI
+		root.add_child(lbl)
+
+	if checkered:
+		var line := MeshInstance3D.new()
+		var lm := PlaneMesh.new()
+		lm.size = Vector2(width - 0.2, 2.6)
+		line.mesh = lm
+		line.material_override = _checkered_mat
+		line.position = Vector3(0.0, 0.018, 0.0)
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(line)
+
+	return root
+
+
+func _build_spawn_grid(start_pos: Vector3, fwd: Vector3, lane_spacing: float = 3.2, row_spacing: float = 5.6, side_by_side: bool = false) -> void:
+	spawn_slots.clear()
+	var f := fwd.normalized()
+	var r := f.cross(Vector3.UP).normalized()
+	var yaw := atan2(-f.x, -f.z)
+	var b := Basis(Vector3.UP, yaw)
+
+	if side_by_side:
+		var offsets := [-1.5, -0.5, 0.5, 1.5]
+		for off in offsets:
+			var pos := start_pos + r * (float(off) * lane_spacing) + Vector3.UP * 0.08
+			spawn_slots.append(Transform3D(b, pos))
+	else:
+		for i in 4:
+			var side := -1.0 if (i % 2 == 0) else 1.0
+			var row := i / 2
+			var pos := start_pos + r * (side * lane_spacing * 0.58) - f * (2.5 + float(row) * row_spacing) + Vector3.UP * 0.08
+			spawn_slots.append(Transform3D(b, pos))
+
+
+func _sample_rounded_loop(corners: Array[Vector3], corner_radius: float, steps_per_corner: int = 8) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var count := corners.size()
+	for i in count:
+		var p_prev := corners[(i - 1 + count) % count]
+		var p_curr := corners[i]
+		var p_next := corners[(i + 1) % count]
+		var d_in := (p_curr - p_prev)
+		var d_out := (p_next - p_curr)
+		var r := minf(corner_radius, minf(d_in.length() * 0.42, d_out.length() * 0.42))
+		var p_a := p_curr - d_in.normalized() * r
+		var p_b := p_curr + d_out.normalized() * r
+		for s in steps_per_corner + 1:
+			var t := float(s) / float(steps_per_corner)
+			var q0 := p_a.lerp(p_curr, t)
+			var q1 := p_curr.lerp(p_b, t)
+			out.append(q0.lerp(q1, t))
+	return out
+
+
+func _sample_polyline_subdivided(pts: Array[Vector3], max_seg: float = 16.0) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for i in pts.size() - 1:
+		var a := pts[i]
+		var b := pts[i + 1]
+		var dist := a.distance_to(b)
+		var steps := maxi(1, int(ceil(dist / max_seg)))
+		for s in steps:
+			out.append(a.lerp(b, float(s) / float(steps)))
+	out.append(pts[pts.size() - 1])
+	return out
+
+
+func _sample_rounded_open_path(
+	corners: Array[Vector3],
+	corner_radius: float,
+	steps_per_corner: int = 10,
+	max_seg: float = 20.0
+) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var count := corners.size()
+	if count < 2:
+		for c in corners:
+			out.append(c)
+		return out
+	var prev_pt := corners[0]
+	out.append(prev_pt)
+	for i in range(1, count - 1):
+		var p_prev := corners[i - 1]
+		var p_curr := corners[i]
+		var p_next := corners[i + 1]
+		var d_in := p_curr - p_prev
+		var d_out := p_next - p_curr
+		var r := minf(corner_radius, minf(d_in.length() * 0.42, d_out.length() * 0.42))
+		var p_a := p_curr - d_in.normalized() * r
+		var p_b := p_curr + d_out.normalized() * r
+
+		var straight_dist := prev_pt.distance_to(p_a)
+		var straight_steps := maxi(1, int(ceil(straight_dist / max_seg)))
+		for s in range(1, straight_steps + 1):
+			out.append(prev_pt.lerp(p_a, float(s) / float(straight_steps)))
+
+		for s in range(1, steps_per_corner + 1):
+			var t := float(s) / float(steps_per_corner)
+			var q0 := p_a.lerp(p_curr, t)
+			var q1 := p_curr.lerp(p_b, t)
+			out.append(q0.lerp(q1, t))
+		prev_pt = p_b
+
+	var last_pt := corners[count - 1]
+	var end_dist := prev_pt.distance_to(last_pt)
+	var end_steps := maxi(1, int(ceil(end_dist / max_seg)))
+	for s in range(1, end_steps + 1):
+		out.append(prev_pt.lerp(last_pt, float(s) / float(end_steps)))
+	return out
+
+
+func _setup_sky_environment(
+	top_color: Color,
+	horizon_color: Color,
+	ground_color: Color,
+	sun_color: Color,
+	sun_energy: float,
+	sun_rot_deg: Vector3,
+	ambient_energy: float = 0.65,
+	glow_enabled: bool = true,
+	fog_color: Color = Color(0, 0, 0, 0),
+	fog_density: float = 0.0018
+) -> void:
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = top_color
+	sm.sky_horizon_color = horizon_color
+	sm.ground_horizon_color = horizon_color.darkened(0.28)
+	sm.ground_bottom_color = ground_color
+	sm.sun_angle_max = 18.0
+	sky.sky_material = sm
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = clampf(ambient_energy * 0.78, 0.35, 0.65)
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.90
+	env.glow_enabled = glow_enabled
+	env.glow_intensity = 0.42
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.12
+
+	env.fog_enabled = true
+	env.fog_light_color = horizon_color.lerp(top_color, 0.25) if fog_color.a < 0.01 else fog_color
+	env.fog_light_energy = 0.85
+	env.fog_density = fog_density
+	env.fog_sky_affect = 0.24
+
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = sun_rot_deg
+	sun.light_color = sun_color
+	sun.light_energy = sun_energy * 0.82
+	sun.shadow_enabled = DisplayServer.get_name() != "headless"
+	sun.shadow_opacity = 0.54
+	sun.shadow_blur = 1.25
+	sun.directional_shadow_max_distance = 220.0
+	add_child(sun)
+
+
+func _get_building_facade_material(base_color: Color, variant_seed: int, emission_energy: float) -> StandardMaterial3D:
+	var key := "%s|%d|%.2f" % [base_color.to_html(false), variant_seed, emission_energy]
+	if _window_mats_cache.has(key):
+		return _window_mats_cache[key]
+
+	var w := 128
+	var h := 256
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var em := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7700 + variant_seed * 97
+
+	var warm_col := Color("#FFD89A")
+	var cool_col := Color("#BAE6FD")
+	var tint_col := Color("#C4B5FD")
+
+	for y in h:
+		for x in w:
+			# Horizontal floor slab bands + vertical mullions
+			var fy := y % 16
+			var fx := x % 16
+			var is_glass := (fy >= 4 and fy <= 12 and fx >= 3 and fx <= 12)
+			if y > h - 22:
+				# Ground floor dark cladding
+				is_glass = false
+			if is_glass:
+				var cell_y := y / 16
+				var cell_x := x / 16
+				var hash_val := fposmod(sin(float(cell_x * 37 + cell_y * 91 + variant_seed * 13)) * 43758.5453, 1.0)
+				if hash_val > 0.62:
+					var w_col := warm_col if hash_val > 0.80 else (cool_col if hash_val > 0.69 else tint_col)
+					var bright := lerpf(0.55, 1.0, (hash_val - 0.62) / 0.38)
+					img.set_pixel(x, y, base_color.lerp(w_col, 0.55))
+					em.set_pixel(x, y, w_col * bright)
+				else:
+					var glass_dark := base_color.darkened(0.45).lerp(Color("#1E3A5F"), 0.35)
+					img.set_pixel(x, y, glass_dark)
+					em.set_pixel(x, y, Color(0, 0, 0, 1))
+			else:
+				var band_shade := -0.04 if fy < 2 else (0.04 if fy == 13 else 0.0)
+				var wall := base_color.lightened(band_shade) if band_shade >= 0.0 else base_color.darkened(-band_shade)
+				img.set_pixel(x, y, wall)
+				em.set_pixel(x, y, Color(0, 0, 0, 1))
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = ImageTexture.create_from_image(img)
+	mat.emission_enabled = emission_energy > 0.02
+	mat.emission_texture = ImageTexture.create_from_image(em)
+	mat.emission_energy_multiplier = emission_energy
+	mat.roughness = 0.52
+	mat.metallic = 0.24
+	mat.uv1_scale = Vector3(2.0, 2.0, 1.0)
+	_window_mats_cache[key] = mat
+	return mat
+
+
+## Builds detailed, layered architectural skyscrapers/mid-rises with lit windows,
+## storefronts, stepped setbacks, parapets, AC units, rooftop beacons & neon trim!
+func _spawn_city_blocks(centers: Array[Vector3], color_palette: Array[Color], min_h: float, max_h: float, seed_val: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = Vector3.ONE
+
+	var podium_mat := StandardMaterial3D.new()
+	podium_mat.albedo_color = Color("#181A28")
+	podium_mat.roughness = 0.72
+	podium_mat.metallic = 0.25
+
+	var roof_mat := StandardMaterial3D.new()
+	roof_mat.albedo_color = Color("#272B3F")
+	roof_mat.roughness = 0.78
+
+	var accent_mats: Array[StandardMaterial3D] = []
+	for ac in building_accent_palette:
+		var am := StandardMaterial3D.new()
+		am.albedo_color = ac
+		am.emission_enabled = true
+		am.emission = ac
+		am.emission_energy_multiplier = 2.4
+		accent_mats.append(am)
+
+	var podium_xforms: Array[Transform3D] = []
+	var ledge_xforms: Array[Transform3D] = []
+	var ac_xforms: Array[Transform3D] = []
+	var spire_xforms: Array[Transform3D] = []
+	var accent_batches: Array[Array] = []
+	for _i in accent_mats.size():
+		accent_batches.append([])
+
+	var facade_batches: Dictionary = {}
+
+	for i in centers.size():
+		var c := centers[i]
+		var w := rng.randf_range(16.0, 29.0)
+		var d := rng.randf_range(16.0, 29.0)
+		var h := rng.randf_range(min_h, max_h)
+		var yaw := float(rng.randi_range(0, 3)) * (PI * 0.5)
+		var rot := Basis(Vector3.UP, yaw)
+		var col := color_palette[rng.randi_range(0, color_palette.size() - 1)]
+		var variant := rng.randi_range(0, 3)
+		var mat := _get_building_facade_material(col, variant, building_emission_energy)
+
+		# 1. Ground-floor storefront podium & awning lip
+		var pod_h := 5.2
+		podium_xforms.append(Transform3D(rot.scaled_local(Vector3(w + 1.8, pod_h, d + 1.8)), Vector3(c.x, pod_h * 0.5, c.z)))
+		ledge_xforms.append(Transform3D(rot.scaled_local(Vector3(w + 2.8, 0.55, d + 2.8)), Vector3(c.x, pod_h + 0.15, c.z)))
+
+		# 2. Main lit-window tower shaft
+		if not facade_batches.has(mat):
+			facade_batches[mat] = []
+		var shaft_h := h - pod_h
+		facade_batches[mat].append(Transform3D(rot.scaled_local(Vector3(w, shaft_h, d)), Vector3(c.x, pod_h + shaft_h * 0.5, c.z)))
+
+		# 3. Parapet cornice rim
+		ledge_xforms.append(Transform3D(rot.scaled_local(Vector3(w + 0.9, 1.1, d + 0.9)), Vector3(c.x, h + 0.35, c.z)))
+
+		# 4. Stepped upper setback tier on tall/hero buildings
+		var top_y := h
+		if h > (min_h + max_h) * 0.45:
+			var tw := w * rng.randf_range(0.58, 0.72)
+			var td := d * rng.randf_range(0.58, 0.72)
+			var th := rng.randf_range(8.0, 18.0)
+			facade_batches[mat].append(Transform3D(rot.scaled_local(Vector3(tw, th, td)), Vector3(c.x, h + th * 0.5, c.z)))
+			ledge_xforms.append(Transform3D(rot.scaled_local(Vector3(tw + 0.7, 0.9, td + 0.7)), Vector3(c.x, h + th + 0.3, c.z)))
+			top_y = h + th
+
+		# 5. Rooftop AC units / penthouse box
+		ac_xforms.append(Transform3D(
+			rot.scaled_local(Vector3(rng.randf_range(3.2, 5.8), rng.randf_range(2.2, 3.6), rng.randf_range(3.2, 5.8))),
+			Vector3(c.x, top_y + 1.4, c.z) + rot * Vector3(rng.randf_range(-2.2, 2.2), 0.0, rng.randf_range(-2.2, 2.2))
+		))
+
+		# 6. Neon rooftop crown strip / vertical signage on hero towers
+		if i % 2 == 0 and not accent_mats.is_empty():
+			var a_idx := rng.randi_range(0, accent_mats.size() - 1)
+			accent_batches[a_idx].append(Transform3D(rot.scaled_local(Vector3(w + 0.35, 0.65, d + 0.35)), Vector3(c.x, h - 1.1, c.z)))
+			# Warm/neon ground-floor storefront trim facing outward
+			accent_batches[a_idx].append(Transform3D(rot.scaled_local(Vector3(w + 2.05, 0.38, d + 2.05)), Vector3(c.x, pod_h - 0.35, c.z)))
+			if h > max_h * 0.72:
+				var sp_h := rng.randf_range(10.0, 22.0)
+				spire_xforms.append(Transform3D(rot.scaled_local(Vector3(0.45, sp_h, 0.45)), Vector3(c.x, top_y + sp_h * 0.5, c.z)))
+				accent_batches[a_idx].append(Transform3D(rot.scaled_local(Vector3(0.95, 0.95, 0.95)), Vector3(c.x, top_y + sp_h + 0.3, c.z)))
+
+	_add_multimesh("BuildingPodiums", box_mesh, podium_mat, podium_xforms, false)
+	_add_multimesh("BuildingLedges", box_mesh, roof_mat, ledge_xforms, false)
+	_add_multimesh("BuildingACUnits", box_mesh, roof_mat, ac_xforms, false)
+	_add_multimesh("BuildingSpires", box_mesh, roof_mat, spire_xforms, false)
+
+	var m_idx := 0
+	for mat in facade_batches.keys():
+		var batch: Array = facade_batches[mat]
+		var typed: Array[Transform3D] = []
+		for t in batch:
+			typed.append(t)
+		_add_multimesh("BuildingTowers_%d" % m_idx, box_mesh, mat, typed, true)
+		m_idx += 1
+
+	for a_idx in accent_batches.size():
+		var arr: Array = accent_batches[a_idx]
+		if arr.is_empty():
+			continue
+		var typed_a: Array[Transform3D] = []
+		for t in arr:
+			typed_a.append(t)
+		_add_multimesh("BuildingNeon_%d" % a_idx, box_mesh, accent_mats[a_idx], typed_a, false)
+
+
+## Layered stylized trees placed cheaply via MultiMeshInstance3D.
+func _spawn_stylized_trees(positions: Array[Vector3], foliage_color: Color, seed_val: int = 808) -> void:
+	if positions.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var trunk_xforms: Array[Transform3D] = []
+	var canopy_low_xforms: Array[Transform3D] = []
+	var canopy_top_xforms: Array[Transform3D] = []
+
+	for p in positions:
+		var s := rng.randf_range(0.85, 1.45)
+		trunk_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3(0.45 * s, 3.2 * s, 0.45 * s)), p + Vector3.UP * (1.6 * s)))
+		canopy_low_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3(2.4 * s, 4.2 * s, 2.4 * s)), p + Vector3.UP * (4.4 * s)))
+		canopy_top_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.6 * s, 3.6 * s, 1.6 * s)), p + Vector3.UP * (6.8 * s)))
+
+	var trunk_mat := StandardMaterial3D.new()
+	trunk_mat.albedo_color = Color("#4A3728")
+	trunk_mat.roughness = 0.92
+	var foliage_mat := StandardMaterial3D.new()
+	foliage_mat.albedo_color = foliage_color
+	foliage_mat.roughness = 0.88
+
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.4
+	cyl.bottom_radius = 0.5
+	cyl.height = 1.0
+	cyl.radial_segments = 6
+
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 1.0
+	cone.height = 1.0
+	cone.radial_segments = 7
+
+	_add_multimesh("TreeTrunks", cyl, trunk_mat, trunk_xforms, false)
+	_add_multimesh("TreeCanopyLow", cone, foliage_mat, canopy_low_xforms, false)
+	_add_multimesh("TreeCanopyTop", cone, foliage_mat, canopy_top_xforms, false)
+
+
+## Distant mountain/mesa silhouette ring to ground every horizon cinematically.
+func _spawn_horizon_ridge(center: Vector3, radius: float, count: int, ridge_color: Color, min_h: float, max_h: float, seed_val: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var xforms: Array[Transform3D] = []
+	for i in count:
+		var ang := TAU * float(i) / float(count) + rng.randf_range(-0.06, 0.06)
+		var r := radius * rng.randf_range(0.92, 1.12)
+		var pos := center + Vector3(cos(ang) * r, -1.0, sin(ang) * r)
+		var h := rng.randf_range(min_h, max_h)
+		var w := rng.randf_range(radius * 0.22, radius * 0.40)
+		var d := rng.randf_range(radius * 0.14, radius * 0.26)
+		xforms.append(Transform3D(Basis(Vector3.UP, -ang).scaled_local(Vector3(w, h, d)), pos + Vector3.UP * (h * 0.42)))
+
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.18
+	cone.bottom_radius = 1.0
+	cone.height = 1.0
+	cone.radial_segments = 6
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = ridge_color
+	mat.roughness = 0.96
+	_add_multimesh("HorizonRidge", cone, mat, xforms, false)
+
+
+func _spawn_chevron_signs(pts: PackedVector3Array, closed: bool, offset_dist: float, min_turn_deg: float, accent_color: Color) -> void:
+	var n := pts.size()
+	var seg_count := n if closed else (n - 2)
+	if n < 3:
+		return
+	var board_mat := StandardMaterial3D.new()
+	board_mat.albedo_color = Color("#111827")
+	board_mat.roughness = 0.55
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = accent_color
+	glow_mat.emission_enabled = true
+	glow_mat.emission = accent_color
+	glow_mat.emission_energy_multiplier = 2.6
+
+	var post_xforms: Array[Transform3D] = []
+	var board_xforms: Array[Transform3D] = []
+	var stripe_xforms: Array[Transform3D] = []
+
+	var threshold := deg_to_rad(min_turn_deg)
+	var start_i := 0 if closed else 1
+	for i in range(start_i, seg_count):
+		var prev_p := pts[(i - 1 + n) % n]
+		var curr_p := pts[i]
+		var next_p := pts[(i + 1) % n]
+		var d_in := Vector3(curr_p.x - prev_p.x, 0.0, curr_p.z - prev_p.z)
+		var d_out := Vector3(next_p.x - curr_p.x, 0.0, next_p.z - curr_p.z)
+		if d_in.length_squared() < 0.01 or d_out.length_squared() < 0.01:
+			continue
+		d_in = d_in.normalized()
+		d_out = d_out.normalized()
+		var cross_y := d_in.cross(d_out).y
+		var angle := acos(clampf(d_in.dot(d_out), -1.0, 1.0))
+		if angle < threshold:
+			continue
+		var right := d_in.cross(Vector3.UP).normalized()
+		var outer_side := -1.0 if cross_y > 0.0 else 1.0
+		var sign_pos := curr_p + right * (outer_side * offset_dist)
+		var rot := Basis(Vector3.UP, atan2(-d_in.x, -d_in.z))
+
+		post_xforms.append(Transform3D(rot.scaled_local(Vector3(0.16, 1.7, 0.16)), sign_pos + Vector3.UP * 0.85))
+		board_xforms.append(Transform3D(rot.scaled_local(Vector3(2.4, 1.35, 0.22)), sign_pos + Vector3.UP * 2.1))
+		var tilt := deg_to_rad(28.0 if cross_y > 0.0 else -28.0)
+		for k: float in [-0.65, 0.65]:
+			var s_rot := rot * Basis(Vector3.FORWARD, tilt)
+			var s_pos := sign_pos + rot * Vector3(k, 2.1, 0.08)
+			stripe_xforms.append(Transform3D(s_rot.scaled_local(Vector3(0.42, 0.96, 0.24)), s_pos))
+
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = Vector3.ONE
+	_add_multimesh("ChevronPosts", box_mesh, _barrier_mat, post_xforms, false)
+	_add_multimesh("ChevronBoards", box_mesh, board_mat, board_xforms, false)
+	_add_multimesh("ChevronArrows", box_mesh, glow_mat, stripe_xforms, false)
+
+
+func _add_multimesh(batch_name: String, mesh: Mesh, material: Material, transforms: Array[Transform3D], cast_shadows: bool = false) -> MultiMeshInstance3D:
+	if transforms.is_empty():
+		return null
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+	var min_p := transforms[0].origin
+	var max_p := transforms[0].origin
+	for t in transforms:
+		var o := t.origin
+		min_p = min_p.min(o)
+		max_p = max_p.max(o)
+	var pad := Vector3(140.0, 120.0, 140.0)
+	mm.custom_aabb = AABB(min_p - pad, (max_p - min_p) + pad * 2.0)
+	var inst := MultiMeshInstance3D.new()
+	inst.name = batch_name
+	inst.multimesh = mm
+	if material != null:
+		inst.material_override = material
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (cast_shadows and DisplayServer.get_name() != "headless") else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(inst)
+	return inst

@@ -21,6 +21,10 @@ GameManager="*res://scripts/core/GameManager.gd"
 SceneManager="*res://scripts/core/SceneManager.gd"
 SettingsManager="*res://scripts/core/SettingsManager.gd"
 InputManager="*res://scripts/core/InputManager.gd"
+RaceConfig="*res://scripts/core/RaceConfig.gd"
+AudioManager="*res://scripts/audio/AudioManager.gd"
+AchievementManager="*res://scripts/core/AchievementManager.gd"
+LanManager="*res://scripts/network/LanManager.gd"
 
 [display]
 

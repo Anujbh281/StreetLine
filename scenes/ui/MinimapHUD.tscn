@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/MinimapHUD.gd" id="1_minimap"]
+
+[node name="MinimapHUD" type="Control"]
+custom_minimum_size = Vector2(182, 152)
+layout_mode = 3
+anchors_preset = 0
+offset_left = 26.0
+offset_top = 24.0
+offset_right = 208.0
+offset_bottom = 176.0
+mouse_filter = 2
+script = ExtResource("1_minimap")

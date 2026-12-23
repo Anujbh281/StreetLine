@@ -1,0 +1,431 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/LanLobbyOverlay.gd" id="1_lan"]
+
+[node name="LanLobbyOverlay" type="Control"]
+process_mode = 3
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_lan")
+
+[node name="Backdrop" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="Control" parent="Center"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(1040, 610)
+layout_mode = 2
+
+[node name="PanelChrome" type="Control" parent="Center/Panel"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Margin" type="MarginContainer" parent="Center/Panel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 30
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 30
+theme_override_constants/margin_bottom = 20
+
+[node name="Stack" type="VBoxContainer" parent="Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Header" type="HBoxContainer" parent="Center/Panel/Margin/Stack"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="TitleGroup" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+alignment = 0
+
+[node name="TitleLabel" type="Label" parent="Center/Panel/Margin/Stack/Header/TitleGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 28
+text = "LAN MULTIPLAYER"
+
+[node name="BadgePill" type="PanelContainer" parent="Center/Panel/Margin/Stack/Header/TitleGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="BadgeLabel" type="Label" parent="Center/Panel/Margin/Stack/Header/TitleGroup/BadgePill"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.219608, 0.741176, 0.972549, 1)
+theme_override_font_sizes/font_size = 11
+text = "4P WI-FI"
+
+[node name="IpPill" type="PanelContainer" parent="Center/Panel/Margin/Stack/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="IpRow" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Header/IpPill"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="IpDot" type="ColorRect" parent="Center/Panel/Margin/Stack/Header/IpPill/IpRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(7, 7)
+layout_mode = 2
+size_flags_vertical = 4
+color = Color(0.176471, 0.831373, 0.74902, 1)
+
+[node name="LocalIpLabel" type="Label" parent="Center/Panel/Margin/Stack/Header/IpPill/IpRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.886275, 0.909804, 0.941176, 1)
+theme_override_font_sizes/font_size = 12
+text = "127.0.0.1 : 7777"
+
+[node name="CopyIpButton" type="Button" parent="Center/Panel/Margin/Stack/Header/IpPill/IpRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(68, 24)
+layout_mode = 2
+text = "COPY IP"
+
+[node name="StatusRow" type="HBoxContainer" parent="Center/Panel/Margin/Stack"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StatusBar" type="ColorRect" parent="Center/Panel/Margin/Stack/StatusRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(3, 14)
+layout_mode = 2
+size_flags_vertical = 4
+color = Color(0.219608, 0.741176, 0.972549, 0.9)
+
+[node name="StatusLabel" type="Label" parent="Center/Panel/Margin/Stack/StatusRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "HOST A GAME OR JOIN A ROOM ON YOUR WI-FI"
+
+[node name="Body" type="HBoxContainer" parent="Center/Panel/Margin/Stack"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 20
+
+[node name="LeftCol" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body"]
+custom_minimum_size = Vector2(400, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.88
+theme_override_constants/separation = 12
+
+[node name="DriverCard" type="PanelContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="DriverStack" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/DriverCard"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="DriverHeader" type="Label" parent="Center/Panel/Margin/Stack/Body/LeftCol/DriverCard/DriverStack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 1)
+theme_override_font_sizes/font_size = 11
+text = "DRIVER SETUP"
+
+[node name="NameInput" type="LineEdit" parent="Center/Panel/Margin/Stack/Body/LeftCol/DriverCard/DriverStack"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+placeholder_text = "ENTER DRIVER NAME"
+max_length = 14
+
+[node name="SwatchRow" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/DriverCard/DriverStack"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ColorHint" type="Label" parent="Center/Panel/Margin/Stack/Body/LeftCol/DriverCard/DriverStack/SwatchRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 1)
+theme_override_font_sizes/font_size = 10
+text = "COLOR"
+
+[node name="ColorRow" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/DriverCard/DriverStack/SwatchRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="HostButton" type="Button" parent="Center/Panel/Margin/Stack/Body/LeftCol"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "HOST LAN GAME"
+
+[node name="JoinCard" type="PanelContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="JoinStack" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/JoinCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="JoinHeader" type="Label" parent="Center/Panel/Margin/Stack/Body/LeftCol/JoinCard/JoinStack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 1)
+theme_override_font_sizes/font_size = 11
+text = "JOIN BY IP ADDRESS"
+
+[node name="JoinRow" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/JoinCard/JoinStack"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="IpInput" type="LineEdit" parent="Center/Panel/Margin/Stack/Body/LeftCol/JoinCard/JoinStack/JoinRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "192.168.1.x"
+
+[node name="JoinButton" type="Button" parent="Center/Panel/Margin/Stack/Body/LeftCol/JoinCard/JoinStack/JoinRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(88, 36)
+layout_mode = 2
+text = "JOIN"
+
+[node name="RoomsCard" type="PanelContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="RoomsStack" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/RoomsCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="RoomsHeaderRow" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/RoomsCard/RoomsStack"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="RoomsHeader" type="Label" parent="Center/Panel/Margin/Stack/Body/LeftCol/RoomsCard/RoomsStack/RoomsHeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 1)
+theme_override_font_sizes/font_size = 11
+text = "DISCOVERED WI-FI ROOMS"
+
+[node name="ScanDot" type="Control" parent="Center/Panel/Margin/Stack/Body/LeftCol/RoomsCard/RoomsStack/RoomsHeaderRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(14, 14)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+
+[node name="ScrollServers" type="ScrollContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/RoomsCard/RoomsStack"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ServersList" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body/LeftCol/RoomsCard/RoomsStack/ScrollServers"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="RightCol" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.12
+theme_override_constants/separation = 12
+
+[node name="SlotsHeaderRow" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Body/RightCol"]
+layout_mode = 2
+
+[node name="SlotsHeader" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/SlotsHeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 1)
+theme_override_font_sizes/font_size = 11
+text = "RACER GRID"
+
+[node name="PlayerCountLabel" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/SlotsHeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.219608, 0.741176, 0.972549, 1)
+theme_override_font_sizes/font_size = 11
+text = "0 / 4 CONNECTED"
+
+[node name="SlotsGrid" type="GridContainer" parent="Center/Panel/Margin/Stack/Body/RightCol"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 12
+columns = 2
+
+[node name="MatchCard" type="PanelContainer" parent="Center/Panel/Margin/Stack/Body/RightCol"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="MatchStack" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="MatchHeaderRow" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack"]
+layout_mode = 2
+
+[node name="MatchHeader" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/MatchHeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 1)
+theme_override_font_sizes/font_size = 11
+text = "MATCH SETUP"
+
+[node name="RoleBadge" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/MatchHeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.658824, 0.333333, 0.968627, 0.9)
+theme_override_font_sizes/font_size = 10
+text = "HOST CONTROLS"
+
+[node name="SelectGrid" type="GridContainer" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack"]
+layout_mode = 2
+theme_override_constants/h_separation = 14
+theme_override_constants/v_separation = 6
+columns = 2
+
+[node name="ModeLbl" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/SelectGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 0.78)
+theme_override_font_sizes/font_size = 10
+text = "MODE"
+
+[node name="TrackLbl" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/SelectGrid"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 0.78)
+theme_override_font_sizes/font_size = 10
+text = "TRACK / MAP"
+
+[node name="ModeOption" type="OptionButton" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/SelectGrid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="TrackOption" type="OptionButton" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/SelectGrid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="TrackMetaLabel" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 0.85)
+theme_override_font_sizes/font_size = 11
+text = "1.1 KM / LAP  •  GOLDEN HOUR CITY"
+
+[node name="DragLenRow" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="DragLenLbl" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/DragLenRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 0.78)
+theme_override_font_sizes/font_size = 10
+text = "DRAG LENGTH"
+
+[node name="DragPills" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/DragLenRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LapsRow" type="VBoxContainer" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LapsLbl" type="Label" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/LapsRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 0.78)
+theme_override_font_sizes/font_size = 10
+text = "LAPS"
+
+[node name="LapsPills" type="HBoxContainer" parent="Center/Panel/Margin/Stack/Body/RightCol/MatchCard/MatchStack/LapsRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="FooterDivider" type="ColorRect" parent="Center/Panel/Margin/Stack"]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
+color = Color(0.824, 0.784, 1, 0.14)
+
+[node name="Footer" type="HBoxContainer" parent="Center/Panel/Margin/Stack"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="LeaveButton" type="Button" parent="Center/Panel/Margin/Stack/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 44)
+layout_mode = 2
+text = "‹  LEAVE LOBBY"
+
+[node name="FooterSpacer" type="Control" parent="Center/Panel/Margin/Stack/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ReadyButton" type="Button" parent="Center/Panel/Margin/Stack/Footer"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(210, 44)
+layout_mode = 2
+text = "READY UP"
+
+[node name="StartRaceButton" type="Button" parent="Center/Panel/Margin/Stack/Footer"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(230, 44)
+layout_mode = 2
+text = "START RACE  ›"

@@ -9,3 +9,6 @@ exports/
 Thumbs.db
 .DS_Store
 Downtown_City_MegaKit_Standard_.zip
+# Generated build output and temporary files
+/build/
+/ezyZip.zip

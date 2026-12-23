@@ -57,9 +57,15 @@ func set_setting(section: String, key: String, value: Variant) -> Error:
 
 
 func _apply_audio_settings() -> void:
-	var master_bus_index: int = AudioServer.get_bus_index("Master")
-	if master_bus_index < 0:
+	_set_bus_linear("Master", float(get_setting("audio", "master_volume")))
+	_set_bus_linear("Music", float(get_setting("audio", "music_volume")))
+	_set_bus_linear("SFX", float(get_setting("audio", "sfx_volume")))
+
+
+func _set_bus_linear(bus_name: String, volume: float) -> void:
+	var bus_index: int = AudioServer.get_bus_index(bus_name)
+	if bus_index < 0:
 		return
-	var volume: float = clampf(float(get_setting("audio", "master_volume")), 0.0, 1.0)
-	var volume_db: float = linear_to_db(volume) if volume > 0.0 else -80.0
-	AudioServer.set_bus_volume_db(master_bus_index, volume_db)
+	var clamped: float = clampf(volume, 0.0, 1.0)
+	var volume_db: float = linear_to_db(clamped) if clamped > 0.0 else -80.0
+	AudioServer.set_bus_volume_db(bus_index, volume_db)

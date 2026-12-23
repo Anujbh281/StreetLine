@@ -1,12 +1,1031 @@
 [gd_scene format=3 uid="uid://pbly48317uy0"]
 
-[ext_resource type="Script" uid="uid://bbcslu32dnatr" path="res://scripts/ui/CarSelection.gd" id="1_wlpbi"]
+[ext_resource type="Script" path="res://scripts/ui/MainMenu.gd" id="1_mainmenu"]
+[ext_resource type="Shader" path="res://shaders/showroom_backdrop.gdshader" id="2_backdrop_shader"]
+[ext_resource type="Script" path="res://scripts/ui/ShowroomChrome.gd" id="3_chrome"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_trophy.svg" id="4_trophy"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_gem.svg" id="5_gem"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_coin.svg" id="6_coin"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_token.svg" id="7_token"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_shop.svg" id="8_shop"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_avatar.svg" id="9_avatar"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_reward.svg" id="10_reward"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_event.svg" id="11_event"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_leaderboard.svg" id="12_leaderboard"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_bell.svg" id="13_bell"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_settings_gear.svg" id="14_settings_gear"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_play.svg" id="15_play"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_car.svg" id="16_car"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_challenges.svg" id="17_challenges"]
+[ext_resource type="PackedScene" path="res://scenes/ui/SettingsOverlay.tscn" id="18_settings_overlay"]
 
-[node name="MainMenu" type="Control" unique_id=416581035]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
+shader = ExtResource("2_backdrop_shader")
+
+[node name="MainMenu" type="Control"]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-script = ExtResource("1_wlpbi")
+script = ExtResource("1_mainmenu")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_backdrop")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="StageFloorGlow" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.18
+anchor_top = 0.56
+anchor_right = 0.82
+anchor_bottom = 0.86
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 4
+accent_color = Color(0.31, 0.765, 0.969, 1)
+
+[node name="ShowroomViewportContainer" type="SubViewportContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_default_cursor_shape = 6
+stretch = true
+
+[node name="ShowroomViewport" type="SubViewport" parent="ShowroomViewportContainer"]
+unique_name_in_owner = true
+own_world_3d = true
+transparent_bg = true
+handle_input_locally = false
+size = Vector2i(1280, 720)
+render_target_update_mode = 4
+
+[node name="StageRoot" type="Node3D" parent="ShowroomViewportContainer/ShowroomViewport"]
+unique_name_in_owner = true
+
+[node name="VehicleBadge" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -210.0
+offset_top = -126.0
+offset_right = 210.0
+offset_bottom = -92.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="BadgeRow" type="HBoxContainer" parent="VehicleBadge"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="VehicleNameLabel" type="Label" parent="VehicleBadge/BadgeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "CORVETTE STINGRAY"
+vertical_alignment = 1
+
+[node name="VehicleSep" type="Label" parent="VehicleBadge/BadgeRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796, 0.835, 0.882, 0.5)
+theme_override_font_sizes/font_size = 13
+text = "•"
+vertical_alignment = 1
+
+[node name="VehicleClassLabel" type="Label" parent="VehicleBadge/BadgeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "SPORTS"
+vertical_alignment = 1
+
+[node name="VehicleIndexLabel" type="Label" parent="VehicleBadge/BadgeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "01 / 04"
+vertical_alignment = 1
+
+[node name="HudLayer" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopBar" type="Control" parent="HudLayer"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 58.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="TopBarChrome" type="Control" parent="HudLayer/TopBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 0
+fill_top = Color(0.055, 0.047, 0.11, 0.9)
+fill_bottom = Color(0.038, 0.028, 0.088, 0.86)
+slant_px = 18.0
+divider_ratios = PackedFloat32Array(0.18, 0.34, 0.52, 0.7, 0.88)
+
+[node name="TopBarRow" type="HBoxContainer" parent="HudLayer/TopBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 18.0
+offset_right = -18.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="TrophiesCell" type="CenterContainer" parent="HudLayer/TopBar/TopBarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.18
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/TopBar/TopBarRow/TrophiesCell"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 9
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/TopBar/TopBarRow/TrophiesCell/Row"]
+modulate = Color(0.98, 0.8, 0.082, 1)
+custom_minimum_size = Vector2(22, 22)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("4_trophy")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="TrophiesValueLabel" type="Label" parent="HudLayer/TopBar/TopBarRow/TrophiesCell/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "1,250"
+vertical_alignment = 1
+
+[node name="LevelCell" type="CenterContainer" parent="HudLayer/TopBar/TopBarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.16
+mouse_filter = 2
+
+[node name="LevelButton" type="Button" parent="HudLayer/TopBar/TopBarRow/LevelCell"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(124, 40)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+flat = true
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/TopBar/TopBarRow/LevelCell/LevelButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/TopBar/TopBarRow/LevelCell/LevelButton/Row"]
+modulate = Color(0.753, 0.518, 0.988, 1)
+custom_minimum_size = Vector2(22, 22)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("9_avatar")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="LevelValueLabel" type="Label" parent="HudLayer/TopBar/TopBarRow/LevelCell/LevelButton/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "LVL 12"
+vertical_alignment = 1
+
+[node name="GemsCell" type="CenterContainer" parent="HudLayer/TopBar/TopBarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.18
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/TopBar/TopBarRow/GemsCell"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 9
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/TopBar/TopBarRow/GemsCell/Row"]
+modulate = Color(0.22, 0.741, 0.973, 1)
+custom_minimum_size = Vector2(22, 22)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("5_gem")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="GemsValueLabel" type="Label" parent="HudLayer/TopBar/TopBarRow/GemsCell/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "420"
+vertical_alignment = 1
+
+[node name="CoinsCell" type="CenterContainer" parent="HudLayer/TopBar/TopBarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.18
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/TopBar/TopBarRow/CoinsCell"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 9
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/TopBar/TopBarRow/CoinsCell/Row"]
+modulate = Color(0.98, 0.8, 0.082, 1)
+custom_minimum_size = Vector2(22, 22)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("6_coin")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="CoinsValueLabel" type="Label" parent="HudLayer/TopBar/TopBarRow/CoinsCell/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "28,500"
+vertical_alignment = 1
+
+[node name="TokensCell" type="CenterContainer" parent="HudLayer/TopBar/TopBarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.18
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/TopBar/TopBarRow/TokensCell"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 9
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/TopBar/TopBarRow/TokensCell/Row"]
+modulate = Color(0.176, 0.831, 0.749, 1)
+custom_minimum_size = Vector2(22, 22)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("7_token")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="TokensValueLabel" type="Label" parent="HudLayer/TopBar/TopBarRow/TokensCell/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "18"
+vertical_alignment = 1
+
+[node name="ShopCell" type="CenterContainer" parent="HudLayer/TopBar/TopBarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.12
+mouse_filter = 2
+
+[node name="ShopButton" type="Button" parent="HudLayer/TopBar/TopBarRow/ShopCell"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(88, 42)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+tooltip_text = "Shop"
+flat = true
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/TopBar/TopBarRow/ShopCell/ShopButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 7
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/TopBar/TopBarRow/ShopCell/ShopButton/Row"]
+modulate = Color(1, 1, 1, 0.95)
+custom_minimum_size = Vector2(24, 24)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("8_shop")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="HudLayer/TopBar/TopBarRow/ShopCell/ShopButton/Row"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "SHOP"
+vertical_alignment = 1
+
+[node name="LeftRail" type="VBoxContainer" parent="HudLayer"]
+unique_name_in_owner = true
+layout_mode = 1
+offset_left = 24.0
+offset_top = 78.0
+offset_right = 286.0
+offset_bottom = 360.0
+mouse_filter = 2
+theme_override_constants/separation = 14
+
+[node name="ProfileButton" type="Button" parent="HudLayer/LeftRail"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(258, 76)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+flat = true
+
+[node name="ProfileChrome" type="Control" parent="HudLayer/LeftRail/ProfileButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 2
+fill_top = Color(0.055, 0.047, 0.11, 0.86)
+fill_bottom = Color(0.038, 0.028, 0.088, 0.88)
+accent_color = Color(0.98, 0.8, 0.082, 1)
+slant_px = 14.0
+bottom_stripe_height = 3.0
+
+[node name="Content" type="HBoxContainer" parent="HudLayer/LeftRail/ProfileButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = 10.0
+offset_right = -24.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 0
+
+[node name="AvatarFrame" type="Control" parent="HudLayer/LeftRail/ProfileButton/Content"]
+custom_minimum_size = Vector2(46, 46)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+
+[node name="Ring" type="Control" parent="HudLayer/LeftRail/ProfileButton/Content/AvatarFrame"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 3
+fill_top = Color(0.145, 0.082, 0.282, 0.96)
+border_color = Color(0.98, 0.8, 0.082, 0.85)
+accent_color = Color(0.357, 0.682, 0.91, 1)
+
+[node name="AvatarIcon" type="TextureRect" parent="HudLayer/LeftRail/ProfileButton/Content/AvatarFrame"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -14.0
+offset_top = -14.0
+offset_right = 14.0
+offset_bottom = 14.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("9_avatar")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Meta" type="VBoxContainer" parent="HudLayer/LeftRail/ProfileButton/Content"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 5
+
+[node name="PlayerNameLabel" type="Label" parent="HudLayer/LeftRail/ProfileButton/Content/Meta"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "STREET RACER"
+
+[node name="XpTrack" type="ColorRect" parent="HudLayer/LeftRail/ProfileButton/Content/Meta"]
+custom_minimum_size = Vector2(0, 7)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.14, 0.11, 0.24, 0.95)
+
+[node name="XpFill" type="ColorRect" parent="HudLayer/LeftRail/ProfileButton/Content/Meta/XpTrack"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_right = 0.68
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.98, 0.8, 0.082, 1)
+
+[node name="XpMetaLabel" type="Label" parent="HudLayer/LeftRail/ProfileButton/Content/Meta"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "LEVEL 12  •  68% XP"
+
+[node name="RewardBadgeButton" type="Button" parent="HudLayer/LeftRail"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(182, 62)
+layout_mode = 2
+size_flags_horizontal = 0
+mouse_default_cursor_shape = 2
+flat = true
+
+[node name="Chrome" type="Control" parent="HudLayer/LeftRail/RewardBadgeButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 2
+fill_top = Color(0.055, 0.047, 0.11, 0.84)
+fill_bottom = Color(0.055, 0.04, 0.09, 0.9)
+accent_color = Color(0.98, 0.8, 0.082, 1)
+slant_px = 12.0
+bottom_stripe_height = 4.0
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/LeftRail/RewardBadgeButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 18.0
+offset_right = -18.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 0
+
+[node name="Icon" type="TextureRect" parent="HudLayer/LeftRail/RewardBadgeButton/Row"]
+modulate = Color(0.98, 0.8, 0.082, 1)
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("10_reward")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="HudLayer/LeftRail/RewardBadgeButton/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 13
+text = "DAILY GIFT"
+
+[node name="EventBadgeButton" type="Button" parent="HudLayer/LeftRail"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(182, 62)
+layout_mode = 2
+size_flags_horizontal = 0
+mouse_default_cursor_shape = 2
+flat = true
+
+[node name="Chrome" type="Control" parent="HudLayer/LeftRail/EventBadgeButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 2
+fill_top = Color(0.055, 0.047, 0.11, 0.84)
+fill_bottom = Color(0.068, 0.036, 0.085, 0.9)
+accent_color = Color(0.984, 0.573, 0.235, 1)
+slant_px = 12.0
+bottom_stripe_height = 4.0
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/LeftRail/EventBadgeButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 18.0
+offset_right = -18.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 0
+
+[node name="Icon" type="TextureRect" parent="HudLayer/LeftRail/EventBadgeButton/Row"]
+modulate = Color(0.984, 0.573, 0.235, 1)
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("11_event")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="HudLayer/LeftRail/EventBadgeButton/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 13
+text = "EVENTS"
+
+[node name="RightRail" type="VBoxContainer" parent="HudLayer"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -74.0
+offset_top = -94.0
+offset_right = -24.0
+offset_bottom = 94.0
+grow_horizontal = 0
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="LeaderboardButton" type="Button" parent="HudLayer/RightRail"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(50, 50)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+tooltip_text = "Leaderboards"
+flat = true
+
+[node name="Chrome" type="Control" parent="HudLayer/RightRail/LeaderboardButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 3
+fill_top = Color(0.055, 0.047, 0.11, 0.82)
+border_color = Color(0.88, 0.85, 1, 0.65)
+accent_color = Color(0.357, 0.682, 0.91, 1)
+
+[node name="Icon" type="TextureRect" parent="HudLayer/RightRail/LeaderboardButton"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -12.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = 12.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("12_leaderboard")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="NotificationsButton" type="Button" parent="HudLayer/RightRail"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(50, 50)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+tooltip_text = "Mail & News"
+flat = true
+
+[node name="Chrome" type="Control" parent="HudLayer/RightRail/NotificationsButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 3
+fill_top = Color(0.055, 0.047, 0.11, 0.82)
+border_color = Color(0.88, 0.85, 1, 0.65)
+accent_color = Color(0.753, 0.518, 0.988, 1)
+
+[node name="Icon" type="TextureRect" parent="HudLayer/RightRail/NotificationsButton"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -12.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = 12.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("13_bell")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="SettingsButton" type="Button" parent="HudLayer/RightRail"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(50, 50)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+tooltip_text = "Settings"
+flat = true
+
+[node name="Chrome" type="Control" parent="HudLayer/RightRail/SettingsButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 3
+fill_top = Color(0.055, 0.047, 0.11, 0.82)
+border_color = Color(0.88, 0.85, 1, 0.65)
+accent_color = Color(0.357, 0.682, 0.91, 1)
+
+[node name="Icon" type="TextureRect" parent="HudLayer/RightRail/SettingsButton"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -13.0
+offset_top = -13.0
+offset_right = 13.0
+offset_bottom = 13.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("14_settings_gear")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="BottomDock" type="Control" parent="HudLayer"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -82.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="BottomDockChrome" type="Control" parent="HudLayer/BottomDock"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_chrome")
+shape_kind = 1
+fill_top = Color(0.227, 0.078, 0.369, 0.96)
+fill_bottom = Color(0.118, 0.043, 0.2, 0.98)
+accent_color = Color(0.357, 0.682, 0.91, 1)
+secondary_accent = Color(0.753, 0.518, 0.988, 1)
+notch_ratio = 0.34
+
+[node name="DockRow" type="HBoxContainer" parent="HudLayer/BottomDock"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_right = -28.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="RaceSlot" type="CenterContainer" parent="HudLayer/BottomDock/DockRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.32
+mouse_filter = 2
+
+[node name="RaceButton" type="Button" parent="HudLayer/BottomDock/DockRow/RaceSlot"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(236, 62)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+flat = true
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/BottomDock/DockRow/RaceSlot/RaceButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/BottomDock/DockRow/RaceSlot/RaceButton/Row"]
+modulate = Color(0.98, 0.8, 0.082, 1)
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("15_play")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="HudLayer/BottomDock/DockRow/RaceSlot/RaceButton/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 34
+text = "RACE"
+vertical_alignment = 1
+
+[node name="AccentUnderline" type="ColorRect" parent="HudLayer/BottomDock/DockRow/RaceSlot/RaceButton"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.14
+anchor_top = 1.0
+anchor_right = 0.86
+anchor_bottom = 1.0
+offset_top = -5.0
+offset_bottom = -1.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+color = Color(0.357, 0.682, 0.91, 0.9)
+
+[node name="TabsMargin" type="MarginContainer" parent="HudLayer/BottomDock/DockRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.68
+mouse_filter = 2
+theme_override_constants/margin_top = 15
+
+[node name="TabsSlot" type="HBoxContainer" parent="HudLayer/BottomDock/DockRow/TabsMargin"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+alignment = 1
+
+[node name="GarageButton" type="Button" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 56)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_default_cursor_shape = 2
+flat = true
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/GarageButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/GarageButton/Row"]
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("16_car")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/GarageButton/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 21
+text = "GARAGE"
+vertical_alignment = 1
+
+[node name="Underline" type="ColorRect" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/GarageButton"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_top = 1.0
+anchor_right = 0.8
+anchor_bottom = 1.0
+offset_top = -5.0
+offset_bottom = -2.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+color = Color(0.357, 0.682, 0.91, 0)
+
+[node name="ChallengesButton" type="Button" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(210, 56)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_default_cursor_shape = 2
+flat = true
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/ChallengesButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/ChallengesButton/Row"]
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("17_challenges")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/ChallengesButton/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 21
+text = "CHALLENGES"
+vertical_alignment = 1
+
+[node name="Underline" type="ColorRect" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/ChallengesButton"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_top = 1.0
+anchor_right = 0.8
+anchor_bottom = 1.0
+offset_top = -5.0
+offset_bottom = -2.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+color = Color(0.357, 0.682, 0.91, 0)
+
+[node name="CareerButton" type="Button" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 56)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_default_cursor_shape = 2
+flat = true
+
+[node name="Row" type="HBoxContainer" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/CareerButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/CareerButton/Row"]
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("4_trophy")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/CareerButton/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 21
+text = "CAREER"
+vertical_alignment = 1
+
+[node name="Underline" type="ColorRect" parent="HudLayer/BottomDock/DockRow/TabsMargin/TabsSlot/CareerButton"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_top = 1.0
+anchor_right = 0.8
+anchor_bottom = 1.0
+offset_top = -5.0
+offset_bottom = -2.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+color = Color(0.357, 0.682, 0.91, 0)
+
+[node name="ToastContainer" type="CenterContainer" parent="HudLayer"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 74.0
+offset_bottom = 118.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="ToastPanel" type="PanelContainer" parent="HudLayer/ToastContainer"]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="ToastLabel" type="Label" parent="HudLayer/ToastContainer/ToastPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="SettingsOverlay" parent="." instance=ExtResource("18_settings_overlay")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1

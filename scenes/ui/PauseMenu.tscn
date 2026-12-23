@@ -1,0 +1,158 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/PauseMenu.gd" id="1_pause"]
+[ext_resource type="PackedScene" path="res://scenes/ui/SettingsOverlay.tscn" id="2_settings"]
+
+[node name="PauseMenu" type="Control"]
+process_mode = 3
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_pause")
+
+[node name="Backdrop" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="CenterWrapper" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="PanelHolder" type="Control" parent="CenterWrapper"]
+custom_minimum_size = Vector2(404, 428)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="PanelAnchor" type="Control" parent="CenterWrapper/PanelHolder"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="PanelChrome" type="Control" parent="CenterWrapper/PanelHolder/PanelAnchor"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="ContentMargin" type="MarginContainer" parent="CenterWrapper/PanelHolder/PanelAnchor"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 44
+theme_override_constants/margin_top = 34
+theme_override_constants/margin_right = 44
+theme_override_constants/margin_bottom = 26
+
+[node name="Stack" type="VBoxContainer" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="HeaderBox" type="VBoxContainer" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack"]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="TitleLabel" type="Label" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack/HeaderBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 40
+text = "PAUSED"
+horizontal_alignment = 1
+
+[node name="HeaderAccent" type="Control" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack/HeaderBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 6)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+
+[node name="TopSpacer" type="Control" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+
+[node name="ButtonStack" type="VBoxContainer" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="ResumeButton" type="Button" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack/ButtonStack"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(316, 52)
+layout_mode = 2
+focus_mode = 2
+flat = true
+
+[node name="RestartButton" type="Button" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack/ButtonStack"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(316, 52)
+layout_mode = 2
+focus_mode = 2
+flat = true
+
+[node name="SettingsButton" type="Button" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack/ButtonStack"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(316, 52)
+layout_mode = 2
+focus_mode = 2
+flat = true
+
+[node name="MainMenuButton" type="Button" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack/ButtonStack"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(316, 52)
+layout_mode = 2
+focus_mode = 2
+flat = true
+
+[node name="FooterSpacer" type="Control" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="FooterDivider" type="ColorRect" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack"]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.824, 0.784, 1, 0.14)
+
+[node name="FooterGap" type="Control" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack"]
+custom_minimum_size = Vector2(0, 10)
+layout_mode = 2
+
+[node name="FooterLabel" type="Label" parent="CenterWrapper/PanelHolder/PanelAnchor/ContentMargin/Stack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "ESC  Resume   •   ↑↓  Navigate   •   ENTER  Select"
+horizontal_alignment = 1
+
+[node name="SettingsOverlay" parent="." instance=ExtResource("2_settings")]
+unique_name_in_owner = true
+process_mode = 3
+visible = false
+layout_mode = 1
