@@ -6,6 +6,7 @@ const RACE_SCENE_PATH := "res://scenes/main/Main.tscn"
 const MODE_SELECTOR_SCENE := preload("res://scenes/ui/ModeSelectorOverlay.tscn")
 const LAN_LOBBY_SCENE := preload("res://scenes/ui/LanLobbyOverlay.tscn")
 const ACHIEVEMENTS_SCENE := preload("res://scenes/ui/AchievementsOverlay.tscn")
+const ShowroomStage := preload("res://scripts/ui/ShowroomStage.gd")
 const ICON_NETWORK := preload("res://assets/ui/icons/icon_network.svg")
 const PEDESTAL_TOP_Y := 0.34
 const PEDESTAL_RADIUS := 3.55
@@ -68,6 +69,8 @@ const HOVER_DURATION := 0.14
 @onready var toast_label: Label = %ToastLabel
 @onready var settings_overlay: SettingsOverlay = %SettingsOverlay
 
+var _showroom_stage: ShowroomStage
+var _menu_yaw := -0.55
 var _turntable: Node3D
 var _car_slot: Node3D
 var _current_car: Node3D
@@ -91,6 +94,19 @@ var _mode_selector_overlay: Control
 var _lan_lobby_overlay: Control
 var _achievements_overlay: Control
 var _trophy_button: Button
+var _feature_overlay: Control
+var _feature_content: VBoxContainer
+var _feature_overlay_closing: bool = false
+var _feature_return_focus: Button
+
+const SHOP_PAINTS := [
+	{"id": "icy_cyan", "name": "ICY CYAN", "color": Color("#38BDF8"), "price": 1200},
+	{"id": "electric_violet", "name": "ELECTRIC VIOLET", "color": Color("#A855F7"), "price": 1800},
+	{"id": "solar_gold", "name": "SOLAR GOLD", "color": Color("#FACC15"), "price": 2400},
+	{"id": "hot_coral", "name": "HOT CORAL", "color": Color("#FB7185"), "price": 1500},
+	{"id": "mint_teal", "name": "MINT TEAL", "color": Color("#2DD4BF"), "price": 1600},
+	{"id": "obsidian_pearl", "name": "OBSIDIAN PEARL", "color": Color("#E2E8F0"), "price": 12, "currency": "gems"},
+]
 
 
 func _ready() -> void:
@@ -127,20 +143,15 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if _turntable == null:
+	if _showroom_stage == null:
 		return
 
 	_camera_time += delta
-	# Gentle breathing drift on camera for showroom polish.
-	if _showroom_camera != null:
-		var sway_x := sin(_camera_time * 0.42) * 0.14
-		var sway_y := cos(_camera_time * 0.31) * 0.05
-		_showroom_camera.position = Vector3(sway_x, 1.56 + sway_y, 7.65)
-		_showroom_camera.look_at(Vector3(0.0, 0.72, 0.0), Vector3.UP)
-
+	var sway_y := cos(_camera_time * 0.35) * 0.015
 	if not _is_dragging:
-		_turntable.rotation.y += _spin_velocity * delta
-		_spin_velocity = lerpf(_spin_velocity, IDLE_SPIN_SPEED, minf(delta * SPIN_DAMPING, 1.0))
+		_menu_yaw -= _spin_velocity * delta
+		_spin_velocity = lerpf(_spin_velocity, IDLE_SPIN_SPEED * 0.45, minf(delta * SPIN_DAMPING, 1.0))
+	_showroom_stage.set_camera_orbit(_menu_yaw, 0.14 + sway_y, 5.6, 42.0, 0.65)
 
 
 func _setup_typography_and_theme() -> void:
@@ -210,14 +221,18 @@ func _setup_typography_and_theme() -> void:
 
 
 func _populate_profile_and_currencies() -> void:
-	trophies_value_label.text = _format_int(default_trophies)
-	level_value_label.text = "LVL %d" % default_level
-	gems_value_label.text = _format_int(default_gems)
-	coins_value_label.text = _format_int(default_coins)
-	tokens_value_label.text = _format_int(default_tokens)
+	var profile: Dictionary = ProfileManager.profile
+	var level := int(profile.get("level", default_level))
+	var xp := int(profile.get("xp", level * 1000))
+	var progress := float(xp % 1000) / 1000.0
+	trophies_value_label.text = _format_int(int(profile.get("trophies", default_trophies)))
+	level_value_label.text = "LVL %d" % level
+	gems_value_label.text = _format_int(int(profile.get("gems", default_gems)))
+	coins_value_label.text = _format_int(int(profile.get("coins", default_coins)))
+	tokens_value_label.text = _format_int(int(profile.get("tokens", default_tokens)))
 	player_name_label.text = default_player_name.to_upper()
-	xp_fill.anchor_right = clampf(default_xp_progress, 0.05, 1.0)
-	xp_meta_label.text = "LEVEL %d  •  %d%% XP" % [default_level, roundi(default_xp_progress * 100.0)]
+	xp_fill.anchor_right = clampf(progress, 0.05, 1.0)
+	xp_meta_label.text = "LEVEL %d  •  %d%% XP" % [level, roundi(progress * 100.0)]
 
 
 func _format_int(value: int) -> String:
@@ -237,96 +252,16 @@ func _format_int(value: int) -> String:
 # ==============================================================================
 
 func _setup_showroom_3d() -> void:
-	# Enable MSAA safely when not running headless/dummy rendering.
-	if DisplayServer.get_name() != "headless":
-		showroom_viewport.msaa_3d = Viewport.MSAA_4X
-	else:
-		showroom_viewport.msaa_3d = Viewport.MSAA_DISABLED
-
-	# Transparent environment with restrained bloom so emissive rings glow subtly.
-	var world_env := WorldEnvironment.new()
-	world_env.name = "ShowroomEnvironment"
-	var env := Environment.new()
-	env.background_mode = Environment.BG_CLEAR_COLOR
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#3A2464")
-	env.ambient_light_energy = 0.78
-	env.glow_enabled = true
-	env.glow_intensity = 0.42
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 1.15
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	world_env.environment = env
-	stage_root.add_child(world_env)
-
-	# 3-point + icy rim studio lighting.
-	var key_light := DirectionalLight3D.new()
-	key_light.name = "KeyLight"
-	key_light.rotation_degrees = Vector3(-34.0, -34.0, 0.0)
-	key_light.light_color = Color("#FFF4E8")
-	key_light.light_energy = 1.45
-	key_light.shadow_enabled = true
-	key_light.shadow_opacity = 0.48
-	key_light.shadow_blur = 1.6
-	stage_root.add_child(key_light)
-
-	var fill_light := DirectionalLight3D.new()
-	fill_light.name = "VioletFillLight"
-	fill_light.rotation_degrees = Vector3(-22.0, 145.0, 0.0)
-	fill_light.light_color = Color("#C084FC")
-	fill_light.light_energy = 0.85
-	fill_light.shadow_enabled = false
-	stage_root.add_child(fill_light)
-
-	var rim_light := DirectionalLight3D.new()
-	rim_light.name = "CyanRimLight"
-	rim_light.rotation_degrees = Vector3(14.0, 195.0, 0.0)
-	rim_light.light_color = Color("#6CC4FF")
-	rim_light.light_energy = 0.95
-	rim_light.shadow_enabled = false
-	stage_root.add_child(rim_light)
-
-	var bounce_light := OmniLight3D.new()
-	bounce_light.name = "PedestalBounceLight"
-	bounce_light.position = Vector3(0.0, 0.55, 1.8)
-	bounce_light.light_color = Color("#4FC3F7")
-	bounce_light.light_energy = 1.45
-	bounce_light.omni_range = 8.5
-	bounce_light.omni_attenuation = 1.4
-	stage_root.add_child(bounce_light)
-
-	var top_spot := SpotLight3D.new()
-	top_spot.name = "OverheadSpot"
-	top_spot.position = Vector3(-0.8, 6.4, 2.2)
-	top_spot.look_at_from_position(top_spot.position, Vector3(0.0, 0.6, 0.0), Vector3.UP)
-	top_spot.light_color = Color("#E8F4FF")
-	top_spot.light_energy = 2.6
-	top_spot.spot_range = 14.0
-	top_spot.spot_angle = 44.0
-	top_spot.spot_attenuation = 1.2
-	stage_root.add_child(top_spot)
-
-	_showroom_camera = Camera3D.new()
-	_showroom_camera.name = "ShowroomCamera"
-	_showroom_camera.current = true
-	_showroom_camera.fov = 38.0
-	_showroom_camera.near = 0.1
-	_showroom_camera.far = 80.0
-	_showroom_camera.position = Vector3(0.0, 1.56, 7.65)
-	stage_root.add_child(_showroom_camera)
-	_showroom_camera.look_at(Vector3(0.0, 0.72, 0.0), Vector3.UP)
-
-	# Rotating turntable assembly.
-	_turntable = Node3D.new()
-	_turntable.name = "Turntable"
-	_turntable.rotation.y = CAR_INITIAL_YAW
-	stage_root.add_child(_turntable)
-
-	_build_pedestal(_turntable)
-
-	_car_slot = Node3D.new()
-	_car_slot.name = "HeroCarSlot"
-	_turntable.add_child(_car_slot)
+	if showroom_viewport != null and showroom_viewport.get_parent() == viewport_container:
+		viewport_container.remove_child(showroom_viewport)
+		showroom_viewport.queue_free()
+	_showroom_stage = ShowroomStage.get_or_create(get_tree())
+	if _showroom_stage != null:
+		_showroom_stage.attach_to(viewport_container)
+		_showroom_stage.set_camera_orbit(_menu_yaw, 0.14, 5.6, 42.0, 0.65)
+		_turntable = _showroom_stage.car_root
+		_car_slot = _showroom_stage.car_root
+		_showroom_camera = _showroom_stage.camera
 
 
 func _build_pedestal(parent: Node3D) -> void:
@@ -449,9 +384,6 @@ func _make_contact_shadow_texture() -> ImageTexture:
 
 
 func _load_selected_vehicle(animate: bool) -> void:
-	if _car_slot == null:
-		return
-
 	var catalog := GameManager.VEHICLE_CATALOG
 	var index := posmod(GameManager.selected_vehicle_index, maxi(catalog.size(), 1))
 	var profile: Dictionary = catalog[index] if not catalog.is_empty() else {
@@ -464,52 +396,12 @@ func _load_selected_vehicle(animate: bool) -> void:
 	vehicle_class_label.text = String(profile.get("class", "SPORTS"))
 	vehicle_index_label.text = "%02d / %02d" % [index + 1, maxi(catalog.size(), 1)]
 
-	if is_instance_valid(_current_car):
-		_car_slot.remove_child(_current_car)
-		_current_car.queue_free()
-		_current_car = null
-
-	var model_path := String(profile.get("path", ""))
-	var car_instance: Node3D = null
-	if not model_path.is_empty() and ResourceLoader.exists(model_path):
-		var packed := load(model_path) as PackedScene
-		if packed != null:
-			car_instance = packed.instantiate() as Node3D
-
-	if car_instance == null:
-		push_warning("MainMenu: Falling back to placeholder showroom vehicle (%s)." % model_path)
-		car_instance = _create_fallback_vehicle()
-
-	car_instance.name = "HeroVehicle"
-	_car_slot.add_child(car_instance)
-	_current_car = car_instance
-
-	# Compute exact mesh bounds relative to _car_slot and seat tires flush on PEDESTAL_TOP_Y.
-	var bounds := _compute_hierarchy_aabb(car_instance, Transform3D.IDENTITY)
-	if bounds.size.length_squared() > 0.0001:
-		var center := bounds.get_center()
-		var max_horiz := maxf(bounds.size.x, bounds.size.z)
-		var fit_scale := 1.0
-		if max_horiz > 4.95:
-			fit_scale = 4.95 / max_horiz
-		car_instance.scale = Vector3.ONE * fit_scale
-		car_instance.position = Vector3(
-			-center.x * fit_scale,
-			PEDESTAL_TOP_Y - bounds.position.y * fit_scale,
-			-center.z * fit_scale
-		)
-	else:
-		car_instance.position = Vector3(0.0, PEDESTAL_TOP_Y, 0.0)
-
-	if animate:
-		if _car_swap_tween != null and _car_swap_tween.is_valid():
-			_car_swap_tween.kill()
-		var target_scale := car_instance.scale
-		car_instance.scale = target_scale * 0.90
-		_car_swap_tween = create_tween()
-		_car_swap_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		_car_swap_tween.tween_property(car_instance, "scale", target_scale, 0.28)
-		_spin_velocity = 1.45
+	if _showroom_stage != null:
+		_showroom_stage.show_car(index, ProfileManager.profile)
+		_current_car = _showroom_stage.car_root
+		if animate:
+			_spin_velocity = 1.15
+		return
 
 
 func _compute_hierarchy_aabb(node: Node, parent_xform: Transform3D) -> AABB:
@@ -576,6 +468,11 @@ func _create_fallback_vehicle() -> Node3D:
 
 
 func _input(event: InputEvent) -> void:
+	if _feature_overlay != null and is_instance_valid(_feature_overlay) and _feature_overlay.visible:
+		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"pause"):
+			_close_feature_overlay()
+			get_viewport().set_input_as_handled()
+			return
 	if _is_dragging and event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
@@ -597,10 +494,10 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			if _is_dragging:
 				_last_drag_x = mb.position.x
 				_spin_velocity = 0.0
-	elif event is InputEventMouseMotion and _is_dragging and _turntable != null:
+	elif event is InputEventMouseMotion and _is_dragging:
 		var mm := event as InputEventMouseMotion
 		var dx := mm.relative.x
-		_turntable.rotation.y += dx * DRAG_SENSITIVITY
+		_menu_yaw -= dx * DRAG_SENSITIVITY
 		_spin_velocity = clampf(dx * 0.42, -5.5, 5.5)
 	elif event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
@@ -608,9 +505,9 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 		_last_drag_x = st.position.x
 		if _is_dragging:
 			_spin_velocity = 0.0
-	elif event is InputEventScreenDrag and _turntable != null:
+	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
-		_turntable.rotation.y += sd.relative.x * DRAG_SENSITIVITY
+		_menu_yaw -= sd.relative.x * DRAG_SENSITIVITY
 		_spin_velocity = clampf(sd.relative.x * 0.42, -5.5, 5.5)
 
 
@@ -690,20 +587,21 @@ func _connect_signals() -> void:
 	viewport_container.gui_input.connect(_on_viewport_gui_input)
 	race_button.pressed.connect(_on_race_pressed)
 	garage_button.pressed.connect(_on_garage_pressed)
-	challenges_button.pressed.connect(_on_achievements_pressed)
-	career_button.pressed.connect(_on_race_pressed)
+	challenges_button.pressed.connect(_on_challenges_pressed)
+	career_button.pressed.connect(_on_career_pressed)
 	if _multiplayer_button != null:
 		_multiplayer_button.pressed.connect(_on_multiplayer_pressed)
 
 	level_button.pressed.connect(_on_achievements_pressed)
 	profile_button.pressed.connect(_on_profile_pressed)
-	shop_button.pressed.connect(_on_coming_soon_pressed.bind("SHOP"))
-	reward_badge_button.pressed.connect(_on_coming_soon_pressed.bind("DAILY GIFT"))
-	event_badge_button.pressed.connect(_on_multiplayer_pressed)
-	leaderboard_button.pressed.connect(_on_achievements_pressed)
-	notifications_button.pressed.connect(_on_coming_soon_pressed.bind("MAIL & NEWS"))
+	shop_button.pressed.connect(_on_shop_pressed)
+	reward_badge_button.pressed.connect(_on_daily_reward_pressed)
+	event_badge_button.pressed.connect(_on_career_pressed)
+	leaderboard_button.pressed.connect(_on_leaderboard_pressed)
+	notifications_button.pressed.connect(_on_news_pressed)
 	settings_button.pressed.connect(_on_settings_pressed)
 	settings_overlay.closed.connect(_on_settings_closed)
+	ProfileManager.profile_changed.connect(_refresh_profile_ui)
 
 
 func _play_entrance_animation() -> void:
@@ -811,6 +709,7 @@ func _any_overlay_visible() -> bool:
 		or (_mode_selector_overlay != null and _mode_selector_overlay.visible)
 		or (_lan_lobby_overlay != null and _lan_lobby_overlay.visible)
 		or (_achievements_overlay != null and _achievements_overlay.visible)
+		or (_feature_overlay != null and _feature_overlay.visible)
 	)
 
 
@@ -897,6 +796,8 @@ func _setup_feature_overlays() -> void:
 
 
 func _exit_tree() -> void:
+	if _showroom_stage != null and is_instance_valid(_showroom_stage) and viewport_container != null and _showroom_stage.viewport != null and _showroom_stage.viewport.get_parent() == viewport_container:
+		_showroom_stage.detach()
 	if has_node("/root/AchievementManager") and AchievementManager.achievements_changed.is_connected(_update_trophy_tooltip):
 		AchievementManager.achievements_changed.disconnect(_update_trophy_tooltip)
 
@@ -939,22 +840,360 @@ func _on_sub_overlay_closed(focus_btn: Button) -> void:
 
 func _on_garage_pressed() -> void:
 	_active_tab = garage_button
-	var catalog_size := GameManager.VEHICLE_CATALOG.size()
-	if catalog_size <= 1:
-		_show_toast("GARAGE  —  COMING SOON")
-		return
-	GameManager.select_vehicle(GameManager.selected_vehicle_index + 1)
-	_load_selected_vehicle(true)
-	var profile: Dictionary = GameManager.VEHICLE_CATALOG[GameManager.selected_vehicle_index]
-	_show_toast("SELECTED: %s" % String(profile.get("name", "VEHICLE")))
+	get_tree().paused = false
+	SceneManager.change_scene("res://scenes/menus/Garage.tscn")
 
 
 func _on_profile_pressed() -> void:
-	_show_toast("%s  •  LVL %d  •  %s TROPHIES" % [default_player_name, default_level, _format_int(default_trophies)])
+	_show_feature_overlay("profile")
 
 
-func _on_coming_soon_pressed(feature_name: String) -> void:
-	_show_toast("%s  —  COMING SOON" % feature_name)
+func _on_career_pressed() -> void:
+	_show_feature_overlay("career")
+
+
+func _on_challenges_pressed() -> void:
+	_show_feature_overlay("challenges")
+
+
+func _on_shop_pressed() -> void:
+	_show_feature_overlay("shop")
+
+
+func _on_daily_reward_pressed() -> void:
+	_show_feature_overlay("daily")
+
+
+func _on_leaderboard_pressed() -> void:
+	_show_feature_overlay("leaderboard")
+
+
+func _on_news_pressed() -> void:
+	_show_feature_overlay("news")
+
+
+func _refresh_profile_ui(_profile: Dictionary = {}) -> void:
+	_populate_profile_and_currencies()
+	_apply_selected_showroom_paint()
+
+
+func _show_feature_overlay(section: String) -> void:
+	if _feature_overlay != null and is_instance_valid(_feature_overlay):
+		_feature_overlay.queue_free()
+	_feature_overlay = null
+	_feature_overlay_closing = false
+	match section:
+		"career":
+			_feature_return_focus = career_button
+		"challenges":
+			_feature_return_focus = challenges_button
+		"daily":
+			_feature_return_focus = reward_badge_button
+		"shop":
+			_feature_return_focus = shop_button
+		"leaderboard":
+			_feature_return_focus = leaderboard_button
+		"news":
+			_feature_return_focus = notifications_button
+		"profile":
+			_feature_return_focus = profile_button
+		_:
+			_feature_return_focus = garage_button
+	_feature_overlay = Control.new()
+	_feature_overlay.name = "ProfileFeatureOverlay"
+	_feature_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_feature_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_feature_overlay)
+	var shade := ColorRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0.018, 0.012, 0.055, 0.88)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	_feature_overlay.add_child(shade)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_feature_overlay.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(720.0, 610.0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#100D20")
+	style.border_color = Color("#38BDF8")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 28.0
+	style.content_margin_right = 28.0
+	style.content_margin_top = 24.0
+	style.content_margin_bottom = 22.0
+	panel.add_theme_stylebox_override("panel", style)
+	center.add_child(panel)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 13)
+	panel.add_child(layout)
+	var heading := Label.new()
+	heading.text = _feature_title(section)
+	heading.add_theme_font_override("font", _font_hero)
+	heading.add_theme_color_override("font_color", ShowroomStyle.SKY_CYAN)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(heading)
+	var divider := ColorRect.new()
+	divider.custom_minimum_size.y = 2.0
+	divider.color = Color(0.22, 0.75, 0.96, 0.66)
+	layout.add_child(divider)
+	_feature_content = VBoxContainer.new()
+	_feature_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_feature_content.add_theme_constant_override("separation", 8)
+	layout.add_child(_feature_content)
+	_populate_feature_overlay(section)
+	var close_btn := _make_feature_button("CLOSE  [ESC]", _close_feature_overlay)
+	_feature_content.remove_child(close_btn)
+	close_btn.custom_minimum_size.y = 42.0
+	layout.add_child(close_btn)
+	close_btn.call_deferred("grab_focus")
+	hud_layer.visible = false
+	vehicle_badge.visible = false
+	_feature_overlay.modulate.a = 0.0
+	_feature_overlay.scale = Vector2(0.97, 0.97)
+	_feature_overlay.pivot_offset = get_viewport_rect().size * 0.5
+	var tween := create_tween()
+	tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.set_parallel(true)
+	tween.tween_property(_feature_overlay, "modulate:a", 1.0, 0.18)
+	tween.tween_property(_feature_overlay, "scale", Vector2.ONE, 0.18)
+
+
+func _feature_title(section: String) -> String:
+	match section:
+		"career":
+			return "CAREER EVENTS"
+		"challenges":
+			return "RACE CHALLENGES"
+		"daily":
+			return "DAILY REWARD"
+		"shop":
+			return "SHOWROOM STORE"
+		"leaderboard":
+			return "PERSONAL BESTS"
+		"news":
+			return "RACER INBOX"
+		"profile":
+			return "DRIVER PROFILE"
+		_:
+			return "GARAGE"
+
+
+func _populate_feature_overlay(section: String) -> void:
+	var profile: Dictionary = ProfileManager.profile
+	match section:
+		"career":
+			_add_feature_label("Choose an event to launch a real track and mode.")
+			_add_feature_button("ROOKIE  •  SPRINT / SUNSET HIGHWAY", _start_event.bind("SPRINT", "sprint"))
+			_add_feature_button("STREET  •  CIRCUIT / METRO LOOP", _start_event.bind("CIRCUIT", "circuit"))
+			_add_feature_button("PRO  •  SPRINT / CANYON RIDGE", _start_event.bind("SPRINT", "canyon"))
+			_add_feature_button("LEGEND  •  CIRCUIT / HARBOR NIGHT", _start_event.bind("CIRCUIT", "harbor"))
+		"challenges":
+			_add_feature_label("Daily target: win, score 2,500 drift points, or run a drag ET under 18 seconds.")
+			var ready := bool(profile.get("challenge_ready", false))
+			var claimed := bool(profile.get("challenge_claimed", false))
+			var claim_text := "CLAIM 1,000 COINS + 10 GEMS" if ready and not claimed else ("REWARD CLAIMED" if claimed else "COMPLETE A TARGET RACE TO UNLOCK")
+			var claim := _make_feature_button(claim_text, _claim_challenge_reward)
+			claim.disabled = not ready or claimed
+			_add_feature_button("RUN DRIFT TARGET", _start_event.bind("DRIFT", "drift"))
+			_add_feature_button("RUN CLEAN-FINISH TARGET", _start_event.bind("SPRINT", "sprint"))
+		"daily":
+			var streak := int(profile.get("daily_streak", 0))
+			_add_feature_label("Streak day %d  •  +500–1,200 coins, 5 gems, and 1 token." % (streak + 1))
+			var can_claim := not ProfileManager.has_claimed_daily()
+			var reward_btn := _make_feature_button("CLAIM TODAY'S REWARD" if can_claim else "ALREADY CLAIMED TODAY", _claim_daily_reward)
+			reward_btn.disabled = not can_claim
+		"shop":
+			_add_feature_label("Coins: %s  •  unlock a finish to apply it to the garage car." % _format_int(int(profile.get("coins", 0))))
+			var owned: Array = profile.get("unlocked_paints", [])
+			for paint: Dictionary in SHOP_PAINTS:
+				var id := String(paint["id"])
+				var price := int(paint["price"])
+				var currency := String(paint.get("currency", "coins"))
+				var is_owned := id in owned
+				var is_selected := String(profile.get("selected_paint", "default")) == id
+				var label := "%s  •  %s" % [String(paint["name"]), "SELECTED" if is_selected else ("OWNED" if is_owned else "%s %s" % [_format_int(price), currency.to_upper()])]
+				_add_feature_button(label, _shop_paint.bind(id, price, currency, paint["color"]), paint["color"])
+			_add_feature_button("STREET TUNE  •  %s COINS" % _format_int(5000), _shop_upgrade)
+			_add_feature_button("TIRE COMPOUND  •  3 TOKENS", _shop_tire_upgrade, Color("#A855F7"))
+		"leaderboard":
+			var records: Dictionary = profile.get("personal_bests", {})
+			var rows: Array = records.values()
+			rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var am := String(a.get("mode", ""))
+				var bm := String(b.get("mode", ""))
+				if am != bm:
+					return am < bm
+				if am == "DRIFT":
+					return int(a.get("score", 0)) > int(b.get("score", 0))
+				return float(a.get("time", INF)) < float(b.get("time", INF))
+			)
+			if rows.is_empty():
+				_add_feature_label("Finish races to save your local best times and drift scores.")
+			for row: Dictionary in rows.slice(0, 10):
+				var value := "%d PTS" % int(row.get("score", 0)) if String(row.get("mode", "")) == "DRIFT" else "%.2f SEC" % float(row.get("time", 0.0))
+				_add_feature_label("%s  •  %s  •  %s" % [String(row.get("mode", "")), String(row.get("track", "")).to_upper(), value])
+		"news":
+			_add_feature_label("TIP  •  Use the full road width through fast sweepers; lift before tight entries.")
+			_add_feature_label("TIP  •  Drift points bank when a combo ends. Build multiplier before extending a slide.")
+			var history: Array = profile.get("race_history", [])
+			if history.is_empty():
+				_add_feature_label("Inbox clear. Your recent race results will appear here.")
+			for result: Dictionary in history.slice(0, 5):
+				_add_feature_label("%s  •  %s  •  %s PLACE" % [String(result.get("mode", "")), String(result.get("track", "")).to_upper(), _ordinal_text(int(result.get("position", 0)))])
+		"profile":
+			_add_feature_label("%s  •  LEVEL %d  •  %s TROPHIES" % [default_player_name, int(profile.get("level", 1)), _format_int(int(profile.get("trophies", 0)))])
+			_add_feature_label("%s XP  •  %s COINS  •  %s GEMS  •  %s TOKENS" % [_format_int(int(profile.get("xp", 0))), _format_int(int(profile.get("coins", 0))), _format_int(int(profile.get("gems", 0))), _format_int(int(profile.get("tokens", 0)))])
+		_:
+			_add_feature_label("Vehicle catalog")
+			for vehicle: Dictionary in GameManager.VEHICLE_CATALOG:
+				_add_feature_label(String(vehicle.get("name", "VEHICLE")))
+
+
+func _make_feature_button(text: String, action: Callable, accent: Color = Color("#38BDF8")) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(0.0, 38.0)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_font_override("font", _font_bold)
+	button.add_theme_font_size_override("font_size", 15)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", accent)
+	button.add_theme_color_override("font_disabled_color", ShowroomStyle.TEXT_SECONDARY)
+	var button_style := ShowroomStyle.make_flat_style(Color(0.09, 0.07, 0.17, 0.96), Color(accent.r, accent.g, accent.b, 0.62), 1, 5)
+	ShowroomStyle.apply_uniform_button_style(button, button_style)
+	button.pressed.connect(action)
+	_feature_content.add_child(button)
+	return button
+
+
+func _add_feature_button(text: String, action: Callable, accent: Color = Color("#38BDF8")) -> Button:
+	return _make_feature_button(text, action, accent)
+
+
+func _add_feature_label(text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_override("font", _font_meta)
+	label.add_theme_font_size_override("font_size", 16)
+	label.add_theme_color_override("font_color", ShowroomStyle.TEXT_PRIMARY)
+	_feature_content.add_child(label)
+
+
+func _start_event(mode_id: String, track_id: String) -> void:
+	RaceConfig.set_mode(RaceConfig.mode_from_id(mode_id))
+	RaceConfig.selected_track_id = track_id
+	RaceConfig.start_race(false)
+
+
+func _claim_daily_reward() -> void:
+	if ProfileManager.claim_daily_reward():
+		_show_toast("DAILY REWARD CLAIMED")
+	_show_feature_overlay("daily")
+
+
+func _claim_challenge_reward() -> void:
+	if ProfileManager.claim_challenge_reward():
+		_show_toast("CHALLENGE REWARD CLAIMED")
+	_show_feature_overlay("challenges")
+
+
+func _shop_paint(paint_id: String, price: int, currency: String, color: Color) -> void:
+	var paints: Array = ProfileManager.profile.get("unlocked_paints", [])
+	if paint_id not in paints and not ProfileManager.purchase_paint(paint_id, price, currency):
+		_show_toast("NOT ENOUGH %s" % currency.to_upper())
+		return
+	if not ProfileManager.select_paint(paint_id):
+		_show_toast("PAINT COULD NOT BE SAVED")
+		return
+	_apply_showroom_paint(color)
+	_show_feature_overlay("shop")
+
+
+func _shop_upgrade() -> void:
+	if ProfileManager.buy_upgrade("street_tune", 5000):
+		_show_toast("STREET TUNE UNLOCKED")
+	else:
+		_show_toast("NOT ENOUGH COINS")
+	_show_feature_overlay("shop")
+
+
+func _shop_tire_upgrade() -> void:
+	if ProfileManager.buy_upgrade("tire_compound", 3, "tokens"):
+		_show_toast("TIRE COMPOUND UNLOCKED")
+	else:
+		_show_toast("NOT ENOUGH TOKENS")
+	_show_feature_overlay("shop")
+
+
+func _apply_selected_showroom_paint() -> void:
+	var selected := String(ProfileManager.profile.get("selected_paint", "default"))
+	for paint: Dictionary in SHOP_PAINTS:
+		if String(paint["id"]) == selected:
+			_apply_showroom_paint(paint["color"])
+			return
+
+
+func _apply_showroom_paint(color: Color) -> void:
+	if not is_instance_valid(_current_car):
+		return
+	var meshes := _current_car.find_children("*", "MeshInstance3D", true, false)
+	var applied := false
+	for node in meshes:
+		var mesh_node := node as MeshInstance3D
+		var mesh_name := mesh_node.name.to_lower()
+		if mesh_name.contains("body") or mesh_name.contains("paint") or mesh_name.contains("chassis"):
+			mesh_node.material_override = _make_paint_material(color)
+			applied = true
+	if not applied and not meshes.is_empty():
+		(meshes[0] as MeshInstance3D).material_override = _make_paint_material(color)
+
+
+func _make_paint_material(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.metallic = 0.62
+	material.roughness = 0.24
+	material.clearcoat_enabled = true
+	material.clearcoat = 0.65
+	return material
+
+
+func _ordinal_text(value: int) -> String:
+	match value:
+		1:
+			return "1ST"
+		2:
+			return "2ND"
+		3:
+			return "3RD"
+		_:
+			return "%dTH" % value
+
+
+func _close_feature_overlay() -> void:
+	if _feature_overlay_closing or _feature_overlay == null or not is_instance_valid(_feature_overlay):
+		return
+	_feature_overlay_closing = true
+	var closing := _feature_overlay
+	var tween := create_tween()
+	tween.tween_property(closing, "modulate:a", 0.0, 0.12)
+	tween.tween_callback(func():
+		closing.queue_free()
+		if _feature_overlay == closing:
+			_feature_overlay = null
+			_feature_content = null
+			_feature_overlay_closing = false
+			hud_layer.visible = true
+			vehicle_badge.visible = true
+			if is_instance_valid(_feature_return_focus):
+				_feature_return_focus.grab_focus()
+	)
 
 
 func _on_settings_pressed() -> void:

@@ -11,10 +11,10 @@ enum GameState {
 signal game_state_changed(previous_state: GameState, current_state: GameState)
 
 const VEHICLE_CATALOG: Array[Dictionary] = [
-	{"name": "CORVETTE STINGRAY", "class": "SPORTS", "path": "res://CarsModel/corvette_stingray__low_poly_stylized/scene.gltf", "top_speed": 210.0, "acceleration": 8.0, "braking": 13.0, "reverse": 10.5, "steering": 28.0, "grip": 11.8, "mass": 1600.0},
-	{"name": "FERRARI F599", "class": "PERFORMANCE", "path": "res://CarsModel/ferrari_f599__low_poly_stylized/scene.gltf", "top_speed": 238.0, "acceleration": 9.6, "braking": 13.8, "reverse": 11.0, "steering": 27.0, "grip": 11.5, "mass": 1690.0},
-	{"name": "HONDA CIVIC TYPE R", "class": "SPORT SEDAN", "path": "res://CarsModel/honda_civic_type_r__low_poly_stylized/scene.gltf", "top_speed": 196.0, "acceleration": 7.3, "braking": 13.5, "reverse": 9.5, "steering": 30.0, "grip": 12.5, "mass": 1430.0},
-	{"name": "PORSCHE PANAMERA", "class": "GRAND TOURER", "path": "res://CarsModel/porsche_panamera__low_poly_stylized/scene.gltf", "top_speed": 218.0, "acceleration": 7.8, "braking": 13.2, "reverse": 9.0, "steering": 27.0, "grip": 12.0, "mass": 1950.0}
+	{"name": "CORVETTE STINGRAY", "class": "SPORTS", "path": "res://CarsModel/corvette_stingray__low_poly_stylized/scene.gltf", "top_speed": 210.0, "acceleration": 8.0, "braking": 13.0, "reverse": 10.5, "steering": 28.0, "grip": 11.8, "mass": 1600.0, "config": "res://resources/vehicles/corvette_stingray.tres"},
+	{"name": "FERRARI F599", "class": "PERFORMANCE", "path": "res://CarsModel/ferrari_f599__low_poly_stylized/scene.gltf", "top_speed": 238.0, "acceleration": 9.6, "braking": 13.8, "reverse": 11.0, "steering": 27.0, "grip": 11.5, "mass": 1690.0, "config": "res://resources/vehicles/ferrari_f599.tres"},
+	{"name": "HONDA CIVIC TYPE R", "class": "SPORT SEDAN", "path": "res://CarsModel/honda_civic_type_r__low_poly_stylized/scene.gltf", "top_speed": 196.0, "acceleration": 7.3, "braking": 13.5, "reverse": 9.5, "steering": 30.0, "grip": 12.5, "mass": 1430.0, "config": "res://resources/vehicles/honda_civic_type_r.tres"},
+	{"name": "PORSCHE PANAMERA", "class": "GRAND TOURER", "path": "res://CarsModel/porsche_panamera__low_poly_stylized/scene.gltf", "top_speed": 218.0, "acceleration": 7.8, "braking": 13.2, "reverse": 9.0, "steering": 27.0, "grip": 12.0, "mass": 1950.0, "config": "res://resources/vehicles/porsche_panamera.tres"}
 ]
 
 var selected_vehicle_index: int = 0

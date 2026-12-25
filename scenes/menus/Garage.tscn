@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://c8vg777xlf25v"]
+
+[ext_resource type="Script" path="res://scripts/ui/Garage.gd" id="1_twikf"]
+
+[node name="Garage" type="Node2D" unique_id=81980408]
+script = ExtResource("1_twikf")

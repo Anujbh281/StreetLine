@@ -22,6 +22,41 @@ var _last_collision_time: float = -10.0
 var _time_elapsed: float = 0.0
 var _audio_ready: bool = false
 var _engine_active: bool = false
+var engine_base_hz: float = 58.0
+var engine_top_pitch: float = 2.05
+var engine_cadence_hz: float = 14.0
+var engine_grit: float = 1.85
+var _preview_timer: float = 0.0
+var _preview_duration: float = 0.0
+var _preview_elapsed: float = 0.0
+
+
+func set_engine_profile(base_hz: float, top_pitch: float, cadence_hz: float, grit: float) -> void:
+	engine_base_hz = clampf(base_hz, 36.0, 110.0)
+	engine_top_pitch = clampf(top_pitch, 1.4, 3.2)
+	engine_cadence_hz = clampf(cadence_hz, 7.0, 32.0)
+	engine_grit = clampf(grit, 1.0, 3.0)
+	_streams["engine"] = _make_engine_loop()
+	if _engine_player != null:
+		_engine_player.stream = _streams["engine"]
+
+
+func play_engine_preview(car_id: String, duration: float = 2.8) -> void:
+	var profiles := {"corvette": [52.0, 1.82, 8.0, 2.35], "ferrari": [76.0, 2.75, 24.0, 1.25], "civic": [69.0, 2.45, 16.0, 1.65], "porsche": [60.0, 2.05, 12.0, 1.45]}
+	var key := car_id.to_lower()
+	if not profiles.has(key):
+		key = "corvette"
+	var p: Array = profiles[key]
+	set_engine_profile(float(p[0]), float(p[1]), float(p[2]), float(p[3]))
+	_preview_duration = clampf(duration, 0.5, 12.0)
+	_preview_elapsed = 0.0
+	_preview_timer = _preview_duration
+	_engine_active = true
+	_engine_player.volume_db = -9.0
+	_engine_player.pitch_scale = 0.72
+	if not _engine_player.playing:
+		_engine_player.play()
+
 
 
 func _ready() -> void:
@@ -36,6 +71,15 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time_elapsed += delta
+	if _preview_timer > 0.0:
+		_preview_timer -= delta
+		_preview_elapsed += delta
+		var t := clampf(_preview_elapsed / maxf(_preview_duration, 0.01), 0.0, 1.0)
+		var rev := 0.18 + 0.82 * (0.5 - 0.5 * cos(TAU * t))
+		_engine_player.pitch_scale = lerpf(0.68, engine_top_pitch, rev)
+		_engine_player.volume_db = lerpf(-17.0, -6.0, rev)
+		if _preview_timer <= 0.0:
+			_engine_player.volume_db = -80.0
 	# Softly duck music when paused.
 	if _music_player != null and _music_player.playing:
 		var target_db := -17.5 if get_tree().paused else -11.5
@@ -168,7 +212,7 @@ func update_vehicle_audio(
 		_rumble_player.play()
 
 	var clamped_rpm := clampf(rpm_norm, 0.0, 1.0)
-	_engine_player.pitch_scale = lerpf(0.68, 2.05, clamped_rpm)
+	_engine_player.pitch_scale = lerpf(0.68, engine_top_pitch, clamped_rpm)
 	var eng_lin := lerpf(0.14, 0.42, clampf(throttle * 0.65 + clamped_rpm * 0.55, 0.0, 1.0))
 	_engine_player.volume_db = linear_to_db(eng_lin)
 
@@ -308,7 +352,7 @@ func _make_engine_loop() -> AudioStreamWAV:
 	var n := SAMPLE_RATE
 	var data := PackedFloat32Array()
 	data.resize(n)
-	var f0 := 58.0
+	var f0 := engine_base_hz
 	for i in n:
 		var t := float(i) / float(SAMPLE_RATE)
 		var p1 := TAU * f0 * t
@@ -322,9 +366,9 @@ func _make_engine_loop() -> AudioStreamWAV:
 			+ sin(p4) * 0.14
 		)
 		# Soft exhaust grit saturation
-		var shaped := tanh(wave * 1.85) * 0.55
+		var shaped := tanh(wave * engine_grit) * 0.55
 		# Subtle firing-pulse amplitude ripple
-		shaped *= 0.88 + 0.12 * sin(TAU * 14.0 * t)
+		shaped *= 0.88 + 0.12 * sin(TAU * engine_cadence_hz * t)
 		data[i] = shaped
 	return _pack_pcm16(data, true)
 

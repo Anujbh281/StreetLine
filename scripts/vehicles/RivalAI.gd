@@ -30,6 +30,15 @@ func _ready() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	_build_collision()
 	_build_visual()
+	# Spawn on the nearest forward route waypoint. Extended open-track runoffs
+	# begin behind the start grid, so waypoint zero can otherwise face backward.
+	if path_points.size() > 1:
+		var best_d := INF
+		for i in path_points.size():
+			var d := Vector2(global_position.x, global_position.z).distance_squared_to(Vector2(path_points[i].x, path_points[i].z))
+			if d < best_d:
+				best_d = d
+				_waypoint_index = i
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	_reaction_delay = rng.randf_range(0.14, 0.42)

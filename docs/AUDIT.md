@@ -129,3 +129,26 @@ part of the game architecture.
 - Added race-controller LAN signal disconnection on scene exit.
 - Added direct headless coverage for race-position calculations.
 - Preserved the existing public multiplayer, scene, RPC, and save interfaces.
+- Centralized each of the four existing cars in
+  `resources/vehicles/*.tres` through `VehicleConfiguration`.
+- Extracted normalized input into `VehicleInput`.
+- Extracted automatic/manual gear and RPM presentation into
+  `VehicleTransmission`.
+- Extracted GRIP/DRIFTING/RECOVERING and drift-exit boost state into
+  `VehicleDriftController`.
+- Extracted chase/distant/hood camera smoothing and ray occlusion into
+  `VehicleCamera`.
+- Preserved `RemoteVehicle` as snapshot presentation and `RivalAI` as independent
+  path-follower control; neither was moved into the local player physics loop.
+
+## Vehicle phase remaining debt
+
+- Wheel/suspension appearance remains coordinated with physics in `PlayerVehicle`;
+  extraction should occur only if it yields independent testing and lifecycle
+  benefits.
+- Vehicle audio remains routed through the global `AudioManager`; a dedicated
+  `VehicleAudio` facade can be added later without changing bus behavior.
+- Collision and surface physics remain in `PlayerVehicle`, which is intentional
+  until a full dynamics test harness exists.
+- Manual transmission is implemented in the component, but no settings UI or
+  save option currently exposes it.

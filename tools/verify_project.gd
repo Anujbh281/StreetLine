@@ -23,6 +23,7 @@ func _verify() -> void:
 		await process_frame
 	print("Scene load/instantiate pass: %d scenes" % scene_paths.size())
 	_verify_race_position_tracker()
+	_verify_vehicle_architecture()
 	_check_autoloads()
 	if failures.is_empty():
 		print("PROJECT VERIFICATION PASSED")
@@ -87,6 +88,53 @@ func _verify_race_position_tracker() -> void:
 	)
 	if nearest != 1:
 		_fail("RacePositionTracker returned wrong nearest path index: %d" % nearest)
+
+
+func _verify_vehicle_architecture() -> void:
+	var resources := [
+		"res://resources/vehicles/corvette_stingray.tres",
+		"res://resources/vehicles/ferrari_f599.tres",
+		"res://resources/vehicles/honda_civic_type_r.tres",
+		"res://resources/vehicles/porsche_panamera.tres",
+	]
+	for path in resources:
+		var configuration: Variant = load(path)
+		if configuration == null:
+			_fail("Could not load vehicle configuration: " + path)
+			continue
+		if float(configuration.get("max_speed_kmh")) <= 0.0 or float(configuration.get("acceleration")) <= 0.0:
+			_fail("Invalid vehicle configuration values: " + path)
+
+	var transmission_script := load("res://scripts/vehicles/VehicleTransmission.gd") as GDScript
+	if transmission_script == null:
+		_fail("Could not load VehicleTransmission.gd")
+		return
+	var transmission: RefCounted = transmission_script.new()
+	var configuration: Variant = load(resources[0])
+	transmission.call("configure", configuration)
+	transmission.set("manual_mode", true)
+	transmission.set("shift_cooldown", 0.0)
+	if not transmission.call("request_shift_up"):
+		_fail("Manual transmission failed to upshift from 1st")
+	if int(transmission.get("gear_index")) != 2:
+		_fail("Manual transmission upshift did not select 2nd gear")
+	if not transmission.call("request_shift_down"):
+		_fail("Manual transmission failed to downshift")
+	if int(transmission.get("gear_index")) != 1:
+		_fail("Manual transmission downshift did not select 1st gear")
+
+	var drift_script := load("res://scripts/vehicles/VehicleDriftController.gd") as GDScript
+	if drift_script == null:
+		_fail("Could not load VehicleDriftController.gd")
+		return
+	var drift: RefCounted = drift_script.new()
+	drift.call("configure", null)
+	drift.call("update", 0.016, true, 12.0, 12.0, 1.0, 0.25)
+	if int(drift.get("state")) != 1:
+		_fail("Drift controller did not enter DRIFTING")
+	var exit_event: Dictionary = drift.call("exit_drift", false)
+	if int(drift.get("state")) != 2:
+		_fail("Drift controller did not enter RECOVERING")
 
 func _fail(message: String) -> void:
 	failures.append(message)

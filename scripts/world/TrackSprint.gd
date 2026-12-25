@@ -39,7 +39,7 @@ func _build_track_geometry() -> void:
 		Vector3(80.0, 0.0, -4220.0),
 		Vector3(80.0, 0.0, -4760.0),
 	]
-	path_points = _sample_rounded_open_path(waypoints, 85.0, 12, 22.0)
+	path_points = _extend_open_path_runoffs(_sample_rounded_open_path(waypoints, 85.0, 12, 22.0))
 	_build_dynamic_ground_for_path(path_points, Color("#15162A"), 280.0)
 
 	_build_ribbon_mesh(path_points, shoulder_half_width, -0.02, _shoulder_mat, false, 0.04)
@@ -54,11 +54,11 @@ func _build_track_geometry() -> void:
 		int(n * 0.40),
 		int(n * 0.60),
 		int(n * 0.80),
-		n - 2,
+		_open_path_finish_index,
 	]
 
-	var start_pos := path_points[1]
-	var start_fwd := (path_points[2] - path_points[1]).normalized()
+	var start_pos := path_points[_open_path_start_index]
+	var start_fwd := (path_points[_open_path_start_index + 1] - start_pos).normalized()
 	_build_gantry_arch(start_pos, start_fwd, road_half_width * 2.0, Color("#A855F7"), false, "StartGantry")
 
 	for i in checkpoint_indices.size() - 1:
@@ -66,12 +66,18 @@ func _build_track_geometry() -> void:
 		var f := (path_points[mini(idx + 1, n - 1)] - path_points[idx]).normalized()
 		_build_gantry_arch(path_points[idx], f, road_half_width * 2.0, Color("#38BDF8"), false, "SplitArch_%d" % i)
 
-	var fin_idx := n - 2
+	var fin_idx := _open_path_finish_index
 	_spawn_chevron_signs(path_points, false, shoulder_half_width + 1.6, 8.5, Color("#38BDF8"))
 	finish_position = path_points[fin_idx]
 	finish_forward = (path_points[n - 1] - path_points[fin_idx]).normalized()
 	_build_gantry_arch(finish_position, finish_forward, road_half_width * 2.0, Color("#2DD4BF"), true, "FinishGantry")
 	_build_spawn_grid(start_pos, start_fwd, 3.6, 5.8, false)
+	var end_block_w := (shoulder_half_width + 1.1) * 2.0
+	_build_open_end_blocker(start_pos - start_fwd * 18.0, start_fwd, end_block_w, "StartStagingBlock")
+	_build_open_end_blocker(path_points[n - 1] - finish_forward * 4.0, finish_forward, end_block_w, "RunoffEndBlock")
+
+	# Continuous multi-layered natural mountains framing both sides + wrapping behind Start & Finish
+	_spawn_mountain_ranges(path_points, Color("#241B40"), Color("#634C8A"), 305, 165.0, true)
 
 	# Roadside detailed glowing city skyline flanking the expressway
 	var blocks: Array[Vector3] = []

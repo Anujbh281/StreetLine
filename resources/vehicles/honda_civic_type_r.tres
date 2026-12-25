@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="VehicleConfiguration" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicles/VehicleConfiguration.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+engine_base_hz = 69.0
+engine_top_pitch = 2.45
+engine_cadence_hz = 16.0
+engine_grit = 1.65
+display_name = "HONDA CIVIC TYPE R"
+model_path = "res://CarsModel/honda_civic_type_r__low_poly_stylized/scene.gltf"
+vehicle_class = "SPORT SEDAN"
+max_speed_kmh = 196.0
+acceleration = 14.235
+brake_force = 29.025
+reverse_speed_kmh = 36.099998
+vehicle_mass_kg = 1430.0
+max_steer_angle_deg = 35.0
+grip_lateral = 12.0

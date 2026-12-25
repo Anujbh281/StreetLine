@@ -429,6 +429,15 @@ func _update_active_mode(delta: float) -> void:
 		_update_rival_progress()
 
 
+func _segment_reaches_checkpoint(prev_pos: Vector3, curr_pos: Vector3, checkpoint: Vector3, radius: float) -> bool:
+	var a := Vector2(prev_pos.x, prev_pos.z)
+	var b := Vector2(curr_pos.x, curr_pos.z)
+	var p := Vector2(checkpoint.x, checkpoint.z)
+	var ab := b - a
+	var t := 0.0 if ab.length_squared() < 0.0001 else clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return p.distance_to(a + ab * t) <= radius
+
+
 func _update_circuit_mode() -> void:
 	if checkpoint_positions.is_empty():
 		return
@@ -446,10 +455,14 @@ func _update_circuit_mode() -> void:
 			AudioManager.play_lap()
 			_show_banner("LAP %d / %d" % [current_lap, total_laps], Color("#38BDF8"), 1.3)
 	else:
-		var target_cp := checkpoint_positions[next_cp_slot % checkpoint_positions.size()]
-		if curr_pos.distance_to(target_cp) < 22.0:
+		var passed_guard := 0
+		while next_cp_slot != 0 and passed_guard < checkpoint_positions.size():
+			var target_cp := checkpoint_positions[next_cp_slot % checkpoint_positions.size()]
+			if not _segment_reaches_checkpoint(_prev_local_pos, curr_pos, target_cp, 22.0):
+				break
 			AudioManager.play_checkpoint()
 			next_cp_slot = (next_cp_slot + 1) % checkpoint_positions.size()
+			passed_guard += 1
 
 	var frac := float(checkpoint_positions.size() if next_cp_slot == 0 else next_cp_slot) / float(maxi(checkpoint_positions.size(), 1))
 	player_progress = clampf((float(current_lap - 1) + frac) / float(maxi(total_laps, 1)), 0.0, 1.0)
@@ -462,7 +475,7 @@ func _update_sprint_mode() -> void:
 	var last_cp_idx := checkpoint_positions.size() - 1
 	if next_cp_slot < last_cp_idx:
 		var target_cp := checkpoint_positions[next_cp_slot]
-		if curr_pos.distance_to(target_cp) < 24.0:
+		if _segment_reaches_checkpoint(_prev_local_pos, curr_pos, target_cp, 24.0):
 			AudioManager.play_checkpoint()
 			_show_banner("SPLIT %s" % _fmt_time(race_time), Color("#A855F7"), 1.2)
 			next_cp_slot += 1
@@ -625,6 +638,8 @@ func _finish_local_race() -> void:
 		"score": drift_banked_score,
 		"position": pos_rank,
 	}
+	if has_node("/root/ProfileManager"):
+		ProfileManager.record_race(RaceConfig.get_mode_id(mode), track.track_id, race_time, drift_banked_score, pos_rank)
 	if is_multiplayer:
 		LanManager.send_finish_result(local_res)
 

@@ -42,7 +42,7 @@ func _build_track_geometry() -> void:
 		Vector3(-45.0, 0.0, -1550.0),
 		Vector3(-45.0, 0.0, -1780.0),
 	]
-	path_points = _sample_rounded_open_path(waypoints, 68.0, 10, 22.0)
+	path_points = _extend_open_path_runoffs(_sample_rounded_open_path(waypoints, 68.0, 10, 22.0))
 	_build_dynamic_ground_for_path(path_points, Color("#5C3D2E"), 260.0)
 
 	_build_ribbon_mesh(path_points, shoulder_half_width, -0.02, _shoulder_mat, false, 0.04)
@@ -58,22 +58,28 @@ func _build_track_geometry() -> void:
 		int(n * 0.42),
 		int(n * 0.65),
 		int(n * 0.84),
-		n - 2,
+		_open_path_finish_index,
 	]
 
-	var start_pos := path_points[1]
-	var start_fwd := (path_points[2] - path_points[1]).normalized()
+	var start_pos := path_points[_open_path_start_index]
+	var start_fwd := (path_points[_open_path_start_index + 1] - start_pos).normalized()
 	_build_gantry_arch(start_pos, start_fwd, road_half_width * 2.0, Color("#F59E0B"), false, "StartGantry")
 	for i in checkpoint_indices.size() - 1:
 		var idx := checkpoint_indices[i]
 		var f := (path_points[mini(idx + 1, n - 1)] - path_points[idx]).normalized()
 		_build_gantry_arch(path_points[idx], f, road_half_width * 2.0, Color("#FB923C"), false, "SplitArch_%d" % i)
 
-	var fin_idx := n - 2
+	var fin_idx := _open_path_finish_index
 	finish_position = path_points[fin_idx]
 	finish_forward = (path_points[n - 1] - path_points[fin_idx]).normalized()
 	_build_gantry_arch(finish_position, finish_forward, road_half_width * 2.0, Color("#FACC15"), true, "FinishGantry")
 	_build_spawn_grid(start_pos, start_fwd, 3.8, 6.0, false)
+	var end_block_w := (shoulder_half_width + 1.1) * 2.0
+	_build_open_end_blocker(start_pos - start_fwd * 18.0, start_fwd, end_block_w, "StartStagingBlock")
+	_build_open_end_blocker(path_points[n - 1] - finish_forward * 4.0, finish_forward, end_block_w, "RunoffEndBlock")
+
+	# Continuous fBM-sculpted ochre mountain ranges framing both sides & wrapping behind Start/Finish
+	_spawn_mountain_ranges(path_points, Color("#73422E"), Color("#D99B66"), 710, 155.0, true)
 
 	# Ochre rock spires, mesas & pines framing the ridge road
 	var rock_xforms: Array[Transform3D] = []
@@ -88,20 +94,21 @@ func _build_track_geometry() -> void:
 			var rock_pos := p + r * (side * rng.randf_range(42.0, 95.0))
 			var rh := rng.randf_range(24.0, 72.0)
 			var rw := rng.randf_range(26.0, 58.0)
+			if not _is_scenery_clear(rock_pos, maxf(rw, rh) * 1.2):
+				continue
 			rock_xforms.append(Transform3D(
 				Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled_local(Vector3(rw, rh, rw * 0.78)),
-				rock_pos + Vector3.UP * (rh * 0.44)
+				rock_pos
 			))
 			var t_pos := p + r * (side * rng.randf_range(22.0, 36.0))
-			trees.append(t_pos)
+			if _is_scenery_clear(t_pos, 5.0):
+				trees.append(t_pos)
 
-	var rock_mesh := CylinderMesh.new()
-	rock_mesh.top_radius = 0.36
-	rock_mesh.bottom_radius = 1.0
-	rock_mesh.height = 1.0
-	rock_mesh.radial_segments = 7
+	var rock_mesh := _make_jagged_ridge_mesh(707)
 	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color("#8C4B32")
+	rock_mat.albedo_color = Color.WHITE
+	rock_mat.vertex_color_use_as_albedo = true
+	rock_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	rock_mat.roughness = 0.96
 	_add_multimesh("CanyonMesas", rock_mesh, rock_mat, rock_xforms, false)
 	_spawn_stylized_trees(trees, Color("#3A5236"), 708)

@@ -98,6 +98,8 @@ var race_locked := false:
 			grip_blend = 1.0
 			boost_timer = 0.0
 			boost_amount = 0.0
+			if _vehicle_drift != null:
+				_vehicle_drift.call("reset")
 var pin_to_spawn := false
 var _locked_transform: Transform3D
 var _last_hud_gear := 1
@@ -116,6 +118,12 @@ const SPEEDOMETER_HUD_SCENE := preload("res://scenes/ui/SpeedometerHUD.tscn")
 const SPEEDOMETER_HUD_SCRIPT := preload("res://scripts/ui/SpeedometerHUD.gd")
 const PAUSE_MENU_SCENE := preload("res://scenes/ui/PauseMenu.tscn")
 const PAUSE_MENU_SCRIPT := preload("res://scripts/ui/PauseMenu.gd")
+const VEHICLE_INPUT_SCRIPT := preload("res://scripts/vehicles/VehicleInput.gd")
+const VEHICLE_TRANSMISSION_SCRIPT := preload("res://scripts/vehicles/VehicleTransmission.gd")
+const VEHICLE_CONFIGURATION_SCRIPT := preload("res://scripts/vehicles/VehicleConfiguration.gd")
+const VEHICLE_DRIFT_SCRIPT := preload("res://scripts/vehicles/VehicleDriftController.gd")
+const VEHICLE_CAMERA_SCRIPT := preload("res://scripts/vehicles/VehicleCamera.gd")
+const VehicleCustomizer := preload("res://scripts/vehicles/VehicleCustomizer.gd")
 
 var speedometer_hud: SPEEDOMETER_HUD_SCRIPT
 var pause_menu: PAUSE_MENU_SCRIPT
@@ -126,6 +134,11 @@ var camera_pivot: Node3D
 var visual_root: Node3D
 var body_mesh: Node3D
 var _world_surface_node: Node
+var vehicle_configuration: Resource
+var _vehicle_input: RefCounted
+var _vehicle_transmission: RefCounted
+var _vehicle_drift: RefCounted
+var _vehicle_camera: Node
 
 
 func _ready() -> void:
@@ -136,6 +149,13 @@ func _ready() -> void:
 	spawn_transform = global_transform
 	_locked_transform = spawn_transform
 	_apply_vehicle_profile()
+	_vehicle_input = VEHICLE_INPUT_SCRIPT.new()
+	_vehicle_transmission = VEHICLE_TRANSMISSION_SCRIPT.new()
+	_vehicle_transmission.call("configure", vehicle_configuration)
+	var transmission_object := _vehicle_transmission as Object
+	transmission_object.connect("shift_sound_requested", _on_vehicle_shift)
+	_vehicle_drift = VEHICLE_DRIFT_SCRIPT.new()
+	_vehicle_drift.call("configure", vehicle_configuration)
 	_build_collision()
 	_build_vehicle_model()
 	_build_camera_rig()
@@ -160,14 +180,49 @@ func _apply_vehicle_profile() -> void:
 	for profile in GameManager.VEHICLE_CATALOG:
 		if model_path != String(profile["path"]):
 			continue
-		max_speed_kmh = float(profile["top_speed"])
-		# Translate catalog values cleanly into crisp arcade-sim acceleration & grip.
-		acceleration = float(profile["acceleration"]) * 1.95
-		brake_force = float(profile["braking"]) * 2.15
-		reverse_speed_kmh = float(profile["reverse"]) * 3.8
-		max_steer_angle_deg = clampf(float(profile["steering"]) + 5.0, 30.0, 38.0)
-		grip_lateral = clampf(float(profile["grip"]) * 0.96, 10.0, 13.0)
-		vehicle_mass_kg = float(profile["mass"])
+		var config_path := String(profile.get("config", ""))
+		if not config_path.is_empty():
+			vehicle_configuration = load(config_path) as Resource
+		if vehicle_configuration != null:
+			if has_node("/root/AudioManager"):
+				AudioManager.set_engine_profile(vehicle_configuration.engine_base_hz, vehicle_configuration.engine_top_pitch, vehicle_configuration.engine_cadence_hz, vehicle_configuration.engine_grit)
+			max_speed_kmh = vehicle_configuration.max_speed_kmh
+			acceleration = vehicle_configuration.acceleration
+			brake_force = vehicle_configuration.brake_force
+			reverse_speed_kmh = vehicle_configuration.reverse_speed_kmh
+			vehicle_mass_kg = vehicle_configuration.vehicle_mass_kg
+			max_steer_angle_deg = vehicle_configuration.max_steer_angle_deg
+			grip_lateral = vehicle_configuration.grip_lateral
+			drift_min_speed_kmh = vehicle_configuration.drift_min_speed_kmh
+			drift_grip_lateral = vehicle_configuration.drift_grip_lateral
+			drift_turn_rate = vehicle_configuration.drift_turn_rate
+			drift_counter_steer_authority = vehicle_configuration.drift_counter_steer_authority
+			max_drift_angle_deg = vehicle_configuration.max_drift_angle_deg
+			drift_scrub_drag = vehicle_configuration.drift_scrub_drag
+			drift_straighten_grace_time = vehicle_configuration.drift_straighten_grace_time
+			drift_recovery_rate = vehicle_configuration.drift_recovery_rate
+			enable_drift_boost = vehicle_configuration.enable_drift_boost
+			drift_boost_min_charge = vehicle_configuration.drift_boost_min_charge
+			drift_boost_multiplier = vehicle_configuration.drift_boost_multiplier
+			drift_boost_duration = vehicle_configuration.drift_boost_duration
+			rolling_resistance = vehicle_configuration.rolling_resistance
+			aero_drag = vehicle_configuration.aero_drag
+			downforce_coeff = vehicle_configuration.downforce_coeff
+		else:
+			max_speed_kmh = float(profile["top_speed"])
+			acceleration = float(profile["acceleration"]) * 1.95
+			brake_force = float(profile["braking"]) * 2.15
+			reverse_speed_kmh = float(profile["reverse"]) * 3.8
+			max_steer_angle_deg = clampf(float(profile["steering"]) + 5.0, 30.0, 38.0)
+			grip_lateral = clampf(float(profile["grip"]) * 0.96, 10.0, 13.0)
+			vehicle_mass_kg = float(profile["mass"])
+		if has_node("/root/ProfileManager"):
+			var upgrades: Dictionary = ProfileManager.profile.get("upgrades", {})
+			var tune_level := int(upgrades.get("street_tune", 0))
+			var tire_level := int(upgrades.get("tire_compound", 0))
+			max_speed_kmh += 2.0 * tune_level
+			acceleration *= 1.0 + 0.03 * tune_level
+			grip_lateral += 0.3 * tire_level
 		return
 
 
@@ -199,7 +254,14 @@ func _build_vehicle_model() -> void:
 	body_mesh.name = "CarModel"
 	body_mesh.scale = Vector3.ONE * model_scale
 	visual_root.add_child(body_mesh)
+	_apply_profile_paint()
 	_find_wheels(body_mesh)
+
+
+func _apply_profile_paint() -> void:
+	if not has_node("/root/ProfileManager") or body_mesh == null:
+		return
+	VehicleCustomizer.apply_from_profile(body_mesh, ProfileManager.profile)
 
 
 func _find_wheels(node: Node) -> void:
@@ -212,16 +274,12 @@ func _find_wheels(node: Node) -> void:
 
 
 func _build_camera_rig() -> void:
-	camera_pivot = Node3D.new()
-	camera_pivot.name = "CameraPivot"
-	camera_pivot.position.y = 1.25
-	add_child(camera_pivot)
-	chase_camera = Camera3D.new()
-	chase_camera.name = "RacingCamera"
-	chase_camera.current = true
-	chase_camera.fov = 68.0
-	chase_camera.far = 600.0
-	camera_pivot.add_child(chase_camera)
+	_vehicle_camera = VEHICLE_CAMERA_SCRIPT.new()
+	_vehicle_camera.name = "VehicleCamera"
+	add_child(_vehicle_camera)
+	_vehicle_camera.call("setup", self)
+	camera_pivot = _vehicle_camera.get("camera_pivot")
+	chase_camera = _vehicle_camera.get("chase_camera")
 
 
 func _build_hud() -> void:
@@ -256,15 +314,9 @@ func _build_hud() -> void:
 
 func _input(event: InputEvent) -> void:
 	if camera_mode == 2:
-		return
-	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0:
-		camera_orbit_yaw = wrapf(camera_orbit_yaw - event.relative.x * 0.004, -PI, PI)
-		camera_orbit_pitch = clampf(camera_orbit_pitch + event.relative.y * 0.003, -0.22, 0.50)
-	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			camera_distance_scale = clampf(camera_distance_scale - 0.08, 0.75, 1.50)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			camera_distance_scale = clampf(camera_distance_scale + 0.08, 0.75, 1.50)
+		pass
+	if _vehicle_camera != null:
+		_vehicle_camera.call("handle_input", event)
 
 
 func _process(delta: float) -> void:
@@ -272,12 +324,20 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if Input.is_action_just_pressed("reset_vehicle"):
+	if _vehicle_input != null:
+		_vehicle_input.call("update", delta)
+	if _vehicle_input != null and bool(_vehicle_input.get("shift_up_requested")):
+		_vehicle_transmission.call("request_shift_up")
+	if _vehicle_input != null and bool(_vehicle_input.get("shift_down_requested")):
+		_vehicle_transmission.call("request_shift_down")
+	if _vehicle_input != null and bool(_vehicle_input.call("consume_reset_request")):
 		if not race_locked:
 			_reset_vehicle()
 		return
-	if Input.is_action_just_pressed("change_camera"):
+	if _vehicle_input != null and bool(_vehicle_input.call("consume_camera_request")):
 		camera_mode = (camera_mode + 1) % 3
+		if _vehicle_camera != null:
+			_vehicle_camera.call("set_mode", camera_mode)
 		_update_camera_label()
 
 	_update_surface_properties()
@@ -318,11 +378,13 @@ func _physics_process(delta: float) -> void:
 			_vfx.update_smoke(false)
 			_vfx.stamp_skid_marks(delta, false, false, global_position, global_basis, global_rotation.y)
 		# Subtle engine rev while stationary in 1st/Neutral — zero car movement!
-		var rev_throttle := Input.get_action_strength("accelerate")
+		var rev_throttle: float = _vehicle_input.get("throttle") if _vehicle_input != null else 0.0
 		var target_rev := clampf(0.16 + rev_throttle * 0.68, 0.16, 0.88)
 		_rev_rpm = lerpf(_rev_rpm, target_rev, 1.0 - exp(-(12.0 if rev_throttle > 0.1 else 6.0) * delta))
 		_last_hud_gear = 1
 		current_gear = 1
+		if _vehicle_transmission != null:
+			_vehicle_transmission.call("update", delta, 0.0, 0.0, rev_throttle, 0.0, true)
 		_last_rpm_value = _rev_rpm
 		if speedometer_hud != null:
 			speedometer_hud.update_telemetry(0.0, "1", _rev_rpm, "GRIP", false, 0.0, current_surface_name)
@@ -335,10 +397,10 @@ func _physics_process(delta: float) -> void:
 	var reverse_speed_ms := maxf(reverse_speed_kmh / 3.6, 4.0)
 	var drift_min_speed_ms := drift_min_speed_kmh / 3.6
 
-	var requested_steering := Input.get_axis("steer_left", "steer_right") # -1 left, +1 right
-	var throttle := Input.get_action_strength("accelerate")
-	var brake_input := Input.get_action_strength("brake")
-	var handbrake := Input.is_action_pressed("handbrake")
+	var requested_steering: float = float(_vehicle_input.get("steering")) if _vehicle_input != null else 0.0
+	var throttle: float = float(_vehicle_input.get("throttle")) if _vehicle_input != null else 0.0
+	var brake_input: float = float(_vehicle_input.get("brake")) if _vehicle_input != null else 0.0
+	var handbrake: bool = bool(_vehicle_input.get("handbrake")) if _vehicle_input != null else false
 
 	# Asymmetric steering rate: quick turn-in, even faster snap back to center.
 	var steering_rate := steer_return_speed if (absf(requested_steering) < absf(steer_input) or requested_steering * steer_input < 0.0) else steer_speed
@@ -358,55 +420,20 @@ func _physics_process(delta: float) -> void:
 	var effective_steer_deg := lerpf(max_steer_angle_deg, min_steer_angle_deg, pow(speed_t, 0.72))
 	current_steer_angle = deg_to_rad(effective_steer_deg) * steer_input
 
-	# Decay finite drift-exit mini-turbo timer (never accumulates during drift).
-	if boost_timer > 0.0:
-		boost_timer = maxf(0.0, boost_timer - delta)
-		var boost_ratio := boost_timer / maxf(drift_boost_duration, 0.01)
-		boost_amount = drift_boost_multiplier * smoothstep(0.0, 1.0, boost_ratio)
-	else:
-		boost_amount = 0.0
-
-	# ------------------------------------------------------------------
-	# Explicit drift state machine: GRIP -> DRIFTING -> RECOVERING -> GRIP
-	# ------------------------------------------------------------------
-	match drift_state:
-		DriftState.GRIP:
-			grip_blend = move_toward(grip_blend, 1.0, drift_recovery_rate * delta)
-			drift_straight_timer = 0.0
-			drift_charge_time = 0.0
-			if handbrake and forward_speed > drift_min_speed_ms and absf(steer_input) > 0.12:
-				drift_state = DriftState.DRIFTING
-				drift_dir = -signf(steer_input) # +1 = drift left (CCW), -1 = drift right (CW)
-				drift_charge_time = 0.0
-				drift_straight_timer = 0.0
-
-		DriftState.DRIFTING:
-			grip_blend = move_toward(grip_blend, 0.0, 7.5 * delta)
-			drift_charge_time = minf(drift_charge_time + delta, 1.2)
-			if absf(slip_angle) < deg_to_rad(8.0):
-				drift_straight_timer += delta
-			else:
-				drift_straight_timer = 0.0
-
-			var should_exit := (
-				not handbrake
-				or horiz_speed < drift_min_speed_ms * 0.85
-				or forward_speed < 2.0
-				or drift_straight_timer >= drift_straighten_grace_time
-			)
-			if should_exit:
-				_exit_drift(not handbrake and horiz_speed >= drift_min_speed_ms)
-
-		DriftState.RECOVERING:
-			grip_blend = move_toward(grip_blend, 1.0, drift_recovery_rate * delta)
-			if handbrake and forward_speed > drift_min_speed_ms and absf(steer_input) > 0.15:
-				drift_state = DriftState.DRIFTING
-				drift_dir = -signf(steer_input)
-				drift_charge_time = 0.0
-				drift_straight_timer = 0.0
-			elif grip_blend >= 0.98 and absf(slip_angle) < deg_to_rad(6.0):
-				drift_state = DriftState.GRIP
-				drift_dir = 0.0
+	var drift_event: Dictionary = {}
+	if _vehicle_drift != null:
+		drift_event = _vehicle_drift.call(
+			"update",
+			delta,
+			handbrake,
+			forward_speed,
+			horiz_speed,
+			steer_input,
+			slip_angle
+		)
+		_sync_drift_component()
+	if bool(drift_event.get("boost_earned", false)):
+		_on_drift_boost_earned()
 
 	# ------------------------------------------------------------------
 	# Yaw rotation (left positive, right negative)
@@ -582,9 +609,9 @@ func _physics_process(delta: float) -> void:
 		_vfx.update_smoke(is_drifting_visual)
 		_vfx.stamp_skid_marks(delta, is_skidding_visual, drift_state == DriftState.DRIFTING, global_position, global_basis, global_rotation.y)
 	_animate_wheels(delta)
-	_update_hud(forward_speed, final_speed)
+	_update_hud(delta, forward_speed, final_speed, throttle, brake_input)
 	if has_node("/root/AudioManager"):
-		var raw_throttle := 0.0 if race_locked else Input.get_action_strength("accelerate")
+		var raw_throttle := 0.0 if race_locked else throttle
 		AudioManager.update_vehicle_audio(
 			_last_rpm_value,
 			raw_throttle,
@@ -597,21 +624,36 @@ func _physics_process(delta: float) -> void:
 
 
 func _exit_drift(allow_boost: bool) -> void:
-	var earned_boost := (
-		enable_drift_boost
-		and allow_boost
-		and drift_charge_time >= drift_boost_min_charge
-	)
-	drift_state = DriftState.RECOVERING
-	drift_charge_time = 0.0
-	drift_straight_timer = 0.0
-	if earned_boost:
-		boost_timer = drift_boost_duration
-		boost_amount = drift_boost_multiplier
-		if has_node("/root/AudioManager"):
-			AudioManager.play_boost()
-		if has_node("/root/AchievementManager"):
-			AchievementManager.record_boost_triggered()
+	if _vehicle_drift == null:
+		return
+	var event: Dictionary = _vehicle_drift.call("exit_drift", allow_boost)
+	_sync_drift_component()
+	if bool(event.get("boost_earned", false)):
+		_on_drift_boost_earned()
+
+
+func _on_drift_boost_earned() -> void:
+	if has_node("/root/AudioManager"):
+		AudioManager.play_boost()
+	if has_node("/root/AchievementManager"):
+		AchievementManager.record_boost_triggered()
+
+
+func _sync_drift_component() -> void:
+	var state_index: int = int(_vehicle_drift.get("state"))
+	match state_index:
+		1:
+			drift_state = DriftState.DRIFTING
+		2:
+			drift_state = DriftState.RECOVERING
+		_:
+			drift_state = DriftState.GRIP
+	drift_dir = float(_vehicle_drift.get("drift_dir"))
+	drift_charge_time = float(_vehicle_drift.get("drift_charge_time"))
+	drift_straight_timer = float(_vehicle_drift.get("drift_straight_timer"))
+	grip_blend = float(_vehicle_drift.get("grip_blend"))
+	boost_timer = float(_vehicle_drift.get("boost_timer"))
+	boost_amount = float(_vehicle_drift.get("boost_amount"))
 
 
 func _update_surface_properties() -> void:
@@ -641,24 +683,15 @@ func _animate_wheels(delta: float) -> void:
 		wheel.rotation = wheel_rest_rotations[i] + Vector3(-wheel_spin, steer, 0.0)
 
 
-func _update_hud(forward_speed: float, total_speed: float) -> void:
+func _update_hud(delta: float, forward_speed: float, total_speed: float, throttle: float, brake_input: float) -> void:
 	var kph := 0.0 if race_locked else total_speed * 3.6
-	var brake_held := (not race_locked) and Input.get_action_strength("brake") > 0.05
-	var stay_reverse := (_last_hud_gear == 0 and forward_speed < -0.5)
-	var enter_reverse := (brake_held and forward_speed < -1.2)
-	var is_reverse := (not race_locked) and (enter_reverse or stay_reverse)
-	var gear := "R" if is_reverse else str(clampi(int(ceilf(maxf(total_speed, 0.0) / 9.8)), 1, 6))
-	var next_gear_int := 0 if gear == "R" else int(gear)
-	if next_gear_int != _last_hud_gear and total_speed > 1.5 and has_node("/root/AudioManager"):
-		AudioManager.play_shift(next_gear_int > _last_hud_gear)
+	if _vehicle_transmission != null:
+		_vehicle_transmission.call("update", delta, forward_speed, total_speed, throttle, brake_input, race_locked)
+	var gear: String = String(_vehicle_transmission.call("get_gear_text")) if _vehicle_transmission != null else "1"
+	var next_gear_int := 0 if gear == "R" else (1 if gear == "N" else int(gear))
 	_last_hud_gear = next_gear_int
 	current_gear = next_gear_int
-	var rpm := 0.0
-	if gear == "R":
-		rpm = clampf(absf(forward_speed) / maxf(reverse_speed_kmh / 3.6, 1.0), 0.0, 1.0)
-	else:
-		var gear_speed := fposmod(total_speed, 9.8) / 9.8
-		rpm = clampf(0.16 + gear_speed * 0.80, 0.16, 1.0)
+	var rpm: float = float(_vehicle_transmission.get("rpm_normalized")) if _vehicle_transmission != null else 0.16
 	_last_rpm_value = rpm
 
 	if speedometer_hud == null:
@@ -680,50 +713,26 @@ func _update_camera_label() -> void:
 	hud_camera.text = names[camera_mode]
 
 
+func _on_vehicle_shift(upshift: bool) -> void:
+	if has_node("/root/AudioManager"):
+		AudioManager.play_shift(upshift)
+
+
 func _update_camera(delta: float, speed_ratio: float) -> void:
-	var local_offset: Vector3
-	if camera_mode == 1:
-		local_offset = Vector3(0.0, 4.4 + speed_ratio * 0.35, 11.8 + speed_ratio * 1.4)
-	elif camera_mode == 2:
-		local_offset = Vector3(0.0, 1.42, -0.92)
-	else:
-		local_offset = Vector3(0.0, 2.35 + speed_ratio * 0.28, 6.2 + speed_ratio * 1.0)
-
-	var forward := -global_basis.z
-	var right := global_basis.x
-	var anchor := global_position + Vector3.UP * 1.35
-	var target_position: Vector3
-
-	if camera_mode == 2:
-		target_position = global_transform * local_offset
-	else:
-		# Smoothly lag behind drift yaw so the camera frames the corner exit along velocity.
-		var drift_yaw_lag := clampf(current_slip_angle * 0.42, -0.32, 0.32)
-		var desired_heading := global_rotation.y + camera_orbit_yaw - drift_yaw_lag
-		var heading_rate := 5.8 if drift_state == DriftState.DRIFTING else 8.2
-		camera_heading = lerp_angle(camera_heading, desired_heading, 1.0 - exp(-heading_rate * maxf(delta, 0.001)))
-		var camera_basis := Basis(Vector3.UP, camera_heading)
-		local_offset.z *= camera_distance_scale
-		local_offset.y += camera_orbit_pitch
-		target_position = global_position + camera_basis * local_offset
-		var query := PhysicsRayQueryParameters3D.create(anchor, target_position)
-		query.exclude = [get_rid()]
-		query.collision_mask = 1
-		var hit := get_world_3d().direct_space_state.intersect_ray(query)
-		if not hit.is_empty():
-			target_position = hit.position + hit.normal * 0.45
-
-	var look_distance := 4.0 + speed_ratio * 6.5
-	var look_point := global_position + forward * look_distance + right * clampf(current_lateral_speed * 0.14, -1.5, 1.5) + Vector3.UP * 0.95
-	var desired_basis := Basis.looking_at(look_point - target_position, Vector3.UP)
-	var pos_rate := 10.5 if camera_mode != 2 else 28.0
-	var rot_rate := 11.0 if camera_mode != 2 else 28.0
-	var camera_position := chase_camera.global_position.lerp(target_position, 1.0 - exp(-pos_rate * maxf(delta, 0.001)))
-	var orientation := chase_camera.global_basis.slerp(desired_basis, 1.0 - exp(-rot_rate * maxf(delta, 0.001)))
-	chase_camera.global_transform = Transform3D(orientation, camera_position)
-
-	var target_fov := 68.0 + clampf(speed_ratio, 0.0, 1.0) * 10.0 + (3.5 if boost_timer > 0.0 else 0.0)
-	chase_camera.fov = lerpf(chase_camera.fov, clampf(target_fov, 66.0, 82.0), 1.0 - exp(-6.0 * maxf(delta, 0.001)))
+	if _vehicle_camera != null:
+		_vehicle_camera.call(
+			"update",
+			delta,
+			speed_ratio,
+			int(drift_state),
+			current_slip_angle,
+			current_lateral_speed,
+			boost_timer > 0.0
+		)
+		camera_heading = float(_vehicle_camera.get("camera_heading"))
+		camera_orbit_yaw = float(_vehicle_camera.get("camera_orbit_yaw"))
+		camera_orbit_pitch = float(_vehicle_camera.get("camera_orbit_pitch"))
+		camera_distance_scale = float(_vehicle_camera.get("camera_distance_scale"))
 
 
 func _respawn_on_track() -> void:
@@ -741,6 +750,11 @@ func _respawn_on_track() -> void:
 	drift_state = DriftState.GRIP
 	grip_blend = 1.0
 	camera_heading = global_rotation.y
+	if _vehicle_drift != null:
+		_vehicle_drift.call("reset")
+		_sync_drift_component()
+	if _vehicle_camera != null:
+		_vehicle_camera.call("reset")
 
 
 func _reset_vehicle() -> void:
@@ -756,6 +770,8 @@ func _reset_vehicle() -> void:
 	current_steer_angle = 0.0
 	current_gear = 1
 	_last_hud_gear = 1
+	if _vehicle_transmission != null:
+		_vehicle_transmission.call("reset")
 	_last_rpm_value = 0.16
 	_rev_rpm = 0.16
 	current_yaw_rate = 0.0
@@ -770,6 +786,9 @@ func _reset_vehicle() -> void:
 	grip_blend = 1.0
 	boost_timer = 0.0
 	boost_amount = 0.0
+	if _vehicle_drift != null:
+		_vehicle_drift.call("reset")
+		_sync_drift_component()
 	current_surface_name = "ASPHALT"
 	wheel_spin = 0.0
 	suspension_offset = 0.0
@@ -778,6 +797,8 @@ func _reset_vehicle() -> void:
 	camera_orbit_pitch = 0.0
 	camera_distance_scale = 1.0
 	camera_heading = global_rotation.y
+	if _vehicle_camera != null:
+		_vehicle_camera.call("reset")
 	visual_root.position.y = 0.0
 	visual_root.rotation = Vector3(0.0, PI, 0.0)
 	for i in wheel_nodes.size():

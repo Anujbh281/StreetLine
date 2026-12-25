@@ -75,12 +75,53 @@ starts the synchronized countdown. During racing, unreliable snapshots flow to
 ## Vehicle architecture
 
 The local player vehicle is `scripts/vehicles/PlayerVehicle.gd`, attached to
-`scenes/vehicles/PlayerVehicle.tscn`. VehicleVFX handles smoke and skid effects.
-The controller owns one arcade-sim CharacterBody3D with a grip/drift/recovering
-state machine. It currently exposes tuning exports and vehicle-catalog-derived
-profile values. Future work should move tuning to Resources and split independent
-camera, input, physics, transmission, and presentation components without
-changing the existing scene or exported properties prematurely.
+`scenes/vehicles/PlayerVehicle.tscn`. It remains the physics coordinator and
+preserves exported tuning compatibility, while focused components own selected
+vehicle responsibilities:
+
+- `VehicleInput`: normalized throttle, brake, steering, handbrake, reset, camera,
+  and gear-shift requests.
+- `VehicleTransmission`: gear index, gear text, RPM normalization, reverse,
+  automatic band calculation, manual shift requests, shift cooldown, and signals.
+- `VehicleDriftController`: GRIP, DRIFTING, and RECOVERING state; drift grip,
+  charge, straighten grace, recovery, and drift-exit boost state.
+- `VehicleCamera`: normal, distant, and hood cameras, mouse orbit/zoom,
+  smoothing, drift yaw lag, ray occlusion, and speed-sensitive FOV.
+- `VehicleVFX`: tire smoke and pooled skid marks.
+- `RemoteVehicle`: multiplayer presentation and snapshot interpolation only.
+- `RivalAI`: path-following control and CharacterBody3D movement for solo races.
+
+The vehicle physics loop remains in `PlayerVehicle` to preserve the established
+arcade-sim behavior. It coordinates the components, applies lateral/longitudinal
+forces, surface grip, speed limits, collision deflection, and existing public
+physics state. Component extraction does not change the public `drift_state`,
+`current_gear`, wheel, camera aliases, or scene/setup interfaces.
+
+### Physics update flow
+
+1. `VehicleInput` samples normalized controls and action-just-pressed events.
+2. `PlayerVehicle` decomposes velocity into forward/lateral components.
+3. `VehicleDriftController` updates drift state and drift-exit boost state.
+4. Player physics applies steering/yaw, tire grip, lateral slip limits,
+   throttle/brake/reverse, drag, drift scrub, and collision deflection.
+5. `VehicleTransmission` calculates gear/RPM presentation and supports automatic
+   or explicitly configured manual shifting.
+6. Wheel/suspension/chassis presentation, `VehicleVFX`, HUD, camera, and audio
+   consume resulting state.
+
+Manual shifting is supported by `VehicleTransmission` with `shift_up` and
+`shift_down` input actions. It remains automatic by default to preserve behavior.
+
+### Vehicle configuration Resources
+
+Reusable car configuration is stored in `resources/vehicles/*.tres` as
+`VehicleConfiguration` Resources. They contain model identity, engine,
+transmission, steering/grip, drift, suspension, and mass settings.
+
+`GameManager.VEHICLE_CATALOG` retains its existing public dictionary fields and
+adds a `config` path for each car. `PlayerVehicle` loads the matching Resource
+and falls back to the existing catalog-derived tuning if a Resource is unavailable.
+This keeps current scenes and add/select call chains compatible.
 
 ## Racing architecture
 
@@ -136,6 +177,16 @@ than replacing existing public dictionaries without a migration step.
 4. Ensure the model wheel nodes use the existing `Wheel_` naming convention.
 5. Verify the local vehicle, car selection, rival model fallback, and remote model
    instantiation.
+
+The preferred resource workflow is:
+
+1. Create `resources/vehicles/<car-id>.tres`.
+2. Set `model_path`, model name/class, engine, transmission, grip, steering,
+   drift, suspension, and mass values.
+3. Add the resource path as the catalog entry's `config` field.
+4. Keep the existing catalog tuning fields for compatibility if external code
+   depends on them.
+5. Verify the car loads with its own gear ratios and distinctive handling values.
 
 ## Adding a track
 

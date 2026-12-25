@@ -37,7 +37,7 @@ func _build_track_geometry() -> void:
 
 	var total_strip := drag_distance_m + 240.0
 	var pts: Array[Vector3] = [
-		Vector3(0.0, 0.0, 30.0),
+		Vector3(0.0, 0.0, 110.0),
 		Vector3(0.0, 0.0, -total_strip),
 	]
 	path_points = _sample_polyline_subdivided(pts, 40.0)
@@ -47,10 +47,10 @@ func _build_track_geometry() -> void:
 
 	# 4 parallel lane divider lines + white edges
 	for lx: float in [-5.6, 0.0, 5.6]:
-		var l_pts := PackedVector3Array([Vector3(lx, 0.015, 12.0), Vector3(lx, 0.015, -drag_distance_m)])
+		var l_pts := PackedVector3Array([Vector3(lx, 0.015, 110.0), Vector3(lx, 0.015, -total_strip)])
 		_build_ribbon_mesh(l_pts, 0.12, 0.015, _dash_line_mat, false, 0.12)
 	for ex: float in [-(road_half_width - 0.5), (road_half_width - 0.5)]:
-		var e_pts := PackedVector3Array([Vector3(ex, 0.015, 25.0), Vector3(ex, 0.015, -total_strip)])
+		var e_pts := PackedVector3Array([Vector3(ex, 0.015, 110.0), Vector3(ex, 0.015, -total_strip)])
 		_build_ribbon_mesh(e_pts, 0.16, 0.015, _line_mat, false, 0.08)
 
 	_build_ribbon_guardrails(path_points, shoulder_half_width + 0.5, false, false, -1.0, 1.4, Color("#FB7185"))
@@ -131,6 +131,10 @@ func _build_track_geometry() -> void:
 
 	checkpoint_indices = [path_points.size() - 1]
 	_build_spawn_grid(Vector3(0.0, 0.0, 4.5), Vector3.FORWARD, 5.2, 0.0, true)
+	var end_block_w := (shoulder_half_width + 1.1) * 2.0
+	_build_open_end_blocker(Vector3(0.0, 0.0, 16.0), Vector3.FORWARD, end_block_w, "StartStagingBlock")
+	_build_open_end_blocker(Vector3(0.0, 0.0, -drag_distance_m - 245.0), Vector3.FORWARD, end_block_w, "RunoffEndBlock")
+	_spawn_mountain_ranges(path_points, Color("#1D1938"), Color("#4B3F72"), 506, 130.0, false)
 
 
 func _build_christmas_tree(pos: Vector3) -> void:

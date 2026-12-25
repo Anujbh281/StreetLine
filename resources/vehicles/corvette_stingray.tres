@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="VehicleConfiguration" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicles/VehicleConfiguration.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+engine_base_hz = 52.0
+engine_top_pitch = 1.82
+engine_cadence_hz = 8.0
+engine_grit = 2.35
+display_name = "CORVETTE STINGRAY"
+model_path = "res://CarsModel/corvette_stingray__low_poly_stylized/scene.gltf"
+vehicle_class = "SPORTS"
+max_speed_kmh = 210.0
+acceleration = 15.6
+brake_force = 27.950001
+reverse_speed_kmh = 39.900002
+vehicle_mass_kg = 1600.0
+max_steer_angle_deg = 33.0
+grip_lateral = 11.328
