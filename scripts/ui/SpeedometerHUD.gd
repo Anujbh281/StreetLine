@@ -116,6 +116,9 @@ var _drift_state_name: String = "GRIP"
 var _is_boosting: bool = false
 var _boost_ratio: float = 0.0
 var _surface_name: String = "ASPHALT"
+var _nitro_ratio: float = 1.0
+var _draft_ratio: float = 0.0
+var _nitro_active: bool = false
 
 # Smoothed visual state
 var _display_speed_kmh: float = 0.0
@@ -269,6 +272,12 @@ func update_telemetry(
 	_was_boosting = _is_boosting
 
 
+func update_nitro_draft(nitro_ratio: float, draft_ratio: float, nitro_active: bool) -> void:
+	_nitro_ratio = clampf(nitro_ratio, 0.0, 1.0)
+	_draft_ratio = clampf(draft_ratio, 0.0, 1.0)
+	_nitro_active = nitro_active
+
+
 ## Instant reset helper (used when resetting the vehicle so gauges snap cleanly).
 func reset_display() -> void:
 	_target_speed_kmh = 0.0
@@ -285,6 +294,9 @@ func reset_display() -> void:
 	_gear_flash_timer = 0.0
 	_punch_timer = 0.0
 	_status_alpha = 0.0
+	_nitro_ratio = 1.0
+	_draft_ratio = 0.0
+	_nitro_active = false
 	queue_redraw()
 
 
@@ -437,6 +449,9 @@ func _draw() -> void:
 	# 9. Surface tag tucked cleanly beneath the gear badge.
 	if show_surface_tag:
 		_draw_surface_tag(local_center, scale_f)
+
+	# 9b. Compact Nitro & Draft bars beneath surface tag.
+	_draw_nitro_draft_bars(local_center, scale_f)
 
 	# 10. Minimal dynamic status micro-pill (hidden in plain GRIP).
 	if show_status_pill and _status_alpha > 0.01:
@@ -651,6 +666,30 @@ func _draw_surface_tag(center: Vector2, scale_f: float) -> void:
 	draw_string(_font_surface, surf_pos + Vector2(0.0, 1.6 * scale_f), _surface_name, HORIZONTAL_ALIGNMENT_LEFT, -1, surf_px, Color(0.01, 0.01, 0.06, 0.90))
 	draw_string(_font_surface, surf_pos + Vector2(0.0, 0.5 * scale_f), _surface_name, HORIZONTAL_ALIGNMENT_LEFT, -1, surf_px, Color(0.01, 0.01, 0.06, 0.55))
 	draw_string(_font_surface, surf_pos, _surface_name, HORIZONTAL_ALIGNMENT_LEFT, -1, surf_px, surf_col)
+
+
+func _draw_nitro_draft_bars(center: Vector2, scale_f: float) -> void:
+	var bar_w := 104.0 * scale_f
+	var bar_h := 5.0 * scale_f
+	var y_base := center.y + dial_radius * 0.72 + 42.0 * scale_f
+	var left_x := center.x - bar_w * 0.5
+
+	# Nitro bar (cyan/electric blue)
+	draw_rect(Rect2(left_x, y_base, bar_w, bar_h), Color(0.06, 0.09, 0.18, 0.72), true)
+	var nitro_col := Color("#22D3EE") if not _nitro_active else Color("#7DD3FC")
+	if _nitro_ratio > 0.01:
+		draw_rect(Rect2(left_x, y_base, bar_w * _nitro_ratio, bar_h), nitro_col, true)
+	draw_rect(Rect2(left_x, y_base, bar_w, bar_h), Color(0.35, 0.85, 1.0, 0.35), false, 1.0)
+	var lbl_px := int(round(9.0 * scale_f))
+	draw_string(_font_surface, Vector2(left_x - 32.0 * scale_f, y_base + bar_h), "N2O", HORIZONTAL_ALIGNMENT_LEFT, -1, lbl_px, nitro_col)
+
+	# Draft bar (only visible when charging slipstream)
+	if _draft_ratio > 0.02:
+		var dy := y_base + bar_h + 5.0 * scale_f
+		draw_rect(Rect2(left_x, dy, bar_w, bar_h * 0.85), Color(0.08, 0.06, 0.16, 0.72), true)
+		var draft_col := Color("#FACC15") if _draft_ratio >= 0.45 else Color("#38BDF8")
+		draw_rect(Rect2(left_x, dy, bar_w * _draft_ratio, bar_h * 0.85), draft_col, true)
+		draw_string(_font_surface, Vector2(left_x - 38.0 * scale_f, dy + bar_h), "DRAFT", HORIZONTAL_ALIGNMENT_LEFT, -1, lbl_px, draft_col)
 
 
 func _draw_status_pill(center: Vector2, scale_f: float, boost_pulse: float) -> void:

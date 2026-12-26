@@ -6,6 +6,10 @@ class_name StreetlineVehicle
 
 signal wall_hit(impact_speed: float)
 signal restart_triggered
+signal slingshot_overtake(target_name: String)
+signal clean_air_landed(airtime_sec: float)
+signal sloppy_air_landed(airtime_sec: float)
+signal near_miss_triggered(target_name: String)
 
 enum DriftState {
 	GRIP,
@@ -52,6 +56,10 @@ enum DriftState {
 @export var drift_boost_multiplier := 0.14
 @export var drift_boost_duration := 0.72
 
+const MAX_NITRO_FUEL := 100.0
+const NITRO_DRAIN_PER_SEC := 30.0
+const NITRO_MIN_START_FUEL := 5.0
+
 var drift_state: DriftState = DriftState.GRIP
 var drift_dir: float = 0.0
 var drift_charge_time: float = 0.0
@@ -59,6 +67,17 @@ var drift_straight_timer: float = 0.0
 var grip_blend: float = 1.0          # 1.0 = full grip, 0.0 = drift grip
 var boost_timer: float = 0.0
 var boost_amount: float = 0.0
+var nitro_fuel: float = MAX_NITRO_FUEL
+var nitro_active: bool = false
+var draft_charge: float = 0.0
+var _slingshot_armed: bool = false
+var _slingshot_target: Node3D = null
+var _airtime: float = 0.0
+var _was_on_floor: bool = true
+var _near_miss_cooldowns: Dictionary = {}
+var _nitro_sfx_cooldown: float = 0.0
+var _clean_air_cooldown: float = 0.0
+var _drift_refill_cooldown: float = 0.0
 
 var speed_ms := 0.0
 var steer_input := 0.0
@@ -98,6 +117,10 @@ var race_locked := false:
 			grip_blend = 1.0
 			boost_timer = 0.0
 			boost_amount = 0.0
+			nitro_active = false
+			draft_charge = 0.0
+			_slingshot_armed = false
+			_slingshot_target = null
 			if _vehicle_drift != null:
 				_vehicle_drift.call("reset")
 var pin_to_spawn := false
@@ -164,6 +187,7 @@ func _ready() -> void:
 	add_child(_vfx)
 	_vfx.setup_tire_smoke(self)
 	_vfx.setup_skid_pool(self)
+	_vfx.setup_nitro_flames(self)
 	_build_hud()
 	_update_camera_label()
 	camera_heading = global_rotation.y
@@ -376,7 +400,13 @@ func _physics_process(delta: float) -> void:
 			wheel_nodes[i].rotation = wheel_rest_rotations[i]
 		if _vfx != null:
 			_vfx.update_smoke(false)
+			_vfx.update_nitro(false)
 			_vfx.stamp_skid_marks(delta, false, false, global_position, global_basis, global_rotation.y)
+		nitro_active = false
+		draft_charge = 0.0
+		_slingshot_armed = false
+		_airtime = 0.0
+		_was_on_floor = true
 		# Subtle engine rev while stationary in 1st/Neutral — zero car movement!
 		var rev_throttle: float = _vehicle_input.get("throttle") if _vehicle_input != null else 0.0
 		var target_rev := clampf(0.16 + rev_throttle * 0.68, 0.16, 0.88)
@@ -388,6 +418,8 @@ func _physics_process(delta: float) -> void:
 		_last_rpm_value = _rev_rpm
 		if speedometer_hud != null:
 			speedometer_hud.update_telemetry(0.0, "1", _rev_rpm, "GRIP", false, 0.0, current_surface_name)
+			if speedometer_hud.has_method("update_nitro_draft"):
+				speedometer_hud.call("update_nitro_draft", nitro_fuel / MAX_NITRO_FUEL, 0.0, false)
 		if has_node("/root/AudioManager"):
 			AudioManager.update_vehicle_audio(_rev_rpm, rev_throttle, 0.0, false, false, 0.0, current_surface_name)
 		return
@@ -421,6 +453,10 @@ func _physics_process(delta: float) -> void:
 	current_steer_angle = deg_to_rad(effective_steer_deg) * steer_input
 
 	var drift_event: Dictionary = {}
+	if _clean_air_cooldown > 0.0:
+		_clean_air_cooldown = maxf(0.0, _clean_air_cooldown - delta)
+	if _drift_refill_cooldown > 0.0:
+		_drift_refill_cooldown = maxf(0.0, _drift_refill_cooldown - delta)
 	if _vehicle_drift != null:
 		drift_event = _vehicle_drift.call(
 			"update",
@@ -506,10 +542,33 @@ func _physics_process(delta: float) -> void:
 		current_slip_angle = atan2(lateral_speed, maxf(absf(forward_speed), 1.0)) if post_lat_speed > 0.5 else 0.0
 
 	# ------------------------------------------------------------------
+	# Manual Nitro (Shift) & Slipstream Drafting
+	# ------------------------------------------------------------------
+	if _nitro_sfx_cooldown > 0.0:
+		_nitro_sfx_cooldown = maxf(0.0, _nitro_sfx_cooldown - delta)
+	var nitro_pressed := Input.is_key_pressed(KEY_SHIFT) or (InputMap.has_action("nitro") and Input.is_action_pressed("nitro"))
+	var was_nitro := nitro_active
+	var can_use_nitro := nitro_fuel > 0.0 if was_nitro else nitro_fuel >= NITRO_MIN_START_FUEL
+	nitro_active = nitro_pressed and can_use_nitro and not race_locked and forward_speed > 3.0
+	if nitro_active:
+		nitro_fuel = maxf(0.0, nitro_fuel - NITRO_DRAIN_PER_SEC * delta)
+		if nitro_fuel <= 0.0:
+			nitro_active = false
+		elif not was_nitro and _nitro_sfx_cooldown <= 0.0:
+			_nitro_sfx_cooldown = 0.5
+			if has_node("/root/AudioManager"):
+				AudioManager.play_nitro_rush()
+
+	_update_draft_and_near_miss(delta, forward, right, horiz_speed)
+
+	# ------------------------------------------------------------------
 	# Throttle, brake, reverse, aero drag, rolling resistance & drift scrub
 	# ------------------------------------------------------------------
-	var target_top_ms := max_speed_ms * (1.0 + boost_amount)
-	if boost_timer > 0.0 and forward_speed > 0.0:
+	var effective_boost := maxf(boost_amount, 0.18 if nitro_active else 0.0)
+	var target_top_ms := max_speed_ms * (1.0 + effective_boost)
+	if nitro_active and forward_speed > 0.0:
+		forward_speed = move_toward(forward_speed, target_top_ms, (acceleration + 11.5) * delta)
+	elif boost_timer > 0.0 and forward_speed > 0.0:
 		# Smooth push toward finite boost ceiling when exiting a clean drift.
 		forward_speed = move_toward(forward_speed, target_top_ms, acceleration * 0.9 * delta)
 	elif brake_input > 0.0:
@@ -563,6 +622,38 @@ func _physics_process(delta: float) -> void:
 	var incoming_velocity := velocity
 	move_and_slide()
 
+	# Airtime & landing detection (grounded & tasteful)
+	var on_floor_now := is_on_floor()
+	if not on_floor_now:
+		_airtime += delta
+		# Gentle upright stabilizer so ramps never flip the car into orbit
+		rotation.x = lerpf(rotation.x, 0.0, 2.5 * delta)
+		rotation.z = lerpf(rotation.z, 0.0, 3.0 * delta)
+	else:
+		if not _was_on_floor and _airtime >= 0.32:
+			var slip_deg := rad_to_deg(absf(current_slip_angle))
+			if absf(lateral_speed) < 6.5 and slip_deg < 24.0:
+				if _clean_air_cooldown <= 0.0:
+					nitro_fuel = minf(MAX_NITRO_FUEL, nitro_fuel + 18.0)
+					_clean_air_cooldown = 1.5
+				suspension_velocity -= 3.2
+				if _vehicle_camera != null:
+					_vehicle_camera.call("add_shake", 0.08)
+				if has_node("/root/AudioManager"):
+					AudioManager.play_clean_air()
+				clean_air_landed.emit(_airtime)
+			else:
+				velocity.x *= 0.86
+				velocity.z *= 0.86
+				suspension_velocity -= 5.2
+				if _vehicle_camera != null:
+					_vehicle_camera.call("add_shake", 0.14)
+				if has_node("/root/AudioManager"):
+					AudioManager.play_collision(12.0)
+				sloppy_air_landed.emit(_airtime)
+		_airtime = 0.0
+	_was_on_floor = on_floor_now
+
 	# Smooth, forgiving guardrail deflection (no snagging, tunneling, or orbiting).
 	var collision_count := get_slide_collision_count()
 	if collision_count > 0:
@@ -607,6 +698,7 @@ func _physics_process(delta: float) -> void:
 	var is_skidding_visual := is_drifting_visual or (drift_state == DriftState.RECOVERING and absf(current_slip_angle) > deg_to_rad(14.0))
 	if _vfx != null:
 		_vfx.update_smoke(is_drifting_visual)
+		_vfx.update_nitro(nitro_active)
 		_vfx.stamp_skid_marks(delta, is_skidding_visual, drift_state == DriftState.DRIFTING, global_position, global_basis, global_rotation.y)
 	_animate_wheels(delta)
 	_update_hud(delta, forward_speed, final_speed, throttle, brake_input)
@@ -633,6 +725,9 @@ func _exit_drift(allow_boost: bool) -> void:
 
 
 func _on_drift_boost_earned() -> void:
+	if _drift_refill_cooldown <= 0.0:
+		nitro_fuel = minf(MAX_NITRO_FUEL, nitro_fuel + 15.0)
+		_drift_refill_cooldown = 1.0
 	if has_node("/root/AudioManager"):
 		AudioManager.play_boost()
 	if has_node("/root/AchievementManager"):
@@ -703,9 +798,11 @@ func _update_hud(delta: float, forward_speed: float, total_speed: float, throttl
 	elif drift_state == DriftState.RECOVERING:
 		drift_name = "RECOVERING"
 
-	var is_boosting := boost_timer > 0.0
-	var boost_ratio := clampf(boost_timer / maxf(drift_boost_duration, 0.01), 0.0, 1.0) if is_boosting else 0.0
+	var is_boosting := boost_timer > 0.0 or nitro_active
+	var boost_ratio := clampf(boost_timer / maxf(drift_boost_duration, 0.01), 0.0, 1.0) if boost_timer > 0.0 else (1.0 if nitro_active else 0.0)
 	speedometer_hud.update_telemetry(kph, gear, rpm, drift_name, is_boosting, boost_ratio, current_surface_name)
+	if speedometer_hud.has_method("update_nitro_draft"):
+		speedometer_hud.call("update_nitro_draft", nitro_fuel / MAX_NITRO_FUEL, draft_charge, nitro_active)
 
 
 func _update_camera_label() -> void:
@@ -727,7 +824,7 @@ func _update_camera(delta: float, speed_ratio: float) -> void:
 			int(drift_state),
 			current_slip_angle,
 			current_lateral_speed,
-			boost_timer > 0.0
+			boost_timer > 0.0 or nitro_active
 		)
 		camera_heading = float(_vehicle_camera.get("camera_heading"))
 		camera_orbit_yaw = float(_vehicle_camera.get("camera_orbit_yaw"))
@@ -750,6 +847,14 @@ func _respawn_on_track() -> void:
 	drift_state = DriftState.GRIP
 	grip_blend = 1.0
 	camera_heading = global_rotation.y
+	nitro_fuel = 100.0
+	nitro_active = false
+	draft_charge = 0.0
+	_slingshot_armed = false
+	_slingshot_target = null
+	_airtime = 0.0
+	_was_on_floor = true
+	_near_miss_cooldowns.clear()
 	if _vehicle_drift != null:
 		_vehicle_drift.call("reset")
 		_sync_drift_component()
@@ -786,6 +891,14 @@ func _reset_vehicle() -> void:
 	grip_blend = 1.0
 	boost_timer = 0.0
 	boost_amount = 0.0
+	nitro_fuel = 100.0
+	nitro_active = false
+	draft_charge = 0.0
+	_slingshot_armed = false
+	_slingshot_target = null
+	_airtime = 0.0
+	_was_on_floor = true
+	_near_miss_cooldowns.clear()
 	if _vehicle_drift != null:
 		_vehicle_drift.call("reset")
 		_sync_drift_component()
@@ -807,6 +920,69 @@ func _reset_vehicle() -> void:
 		_vfx.clear_skid_marks()
 	if speedometer_hud != null:
 		speedometer_hud.reset_display()
+
+
+func _update_draft_and_near_miss(delta: float, forward: Vector3, right: Vector3, horiz_speed: float) -> void:
+	if not is_inside_tree():
+		return
+	var kph := horiz_speed * 3.6
+	for key in _near_miss_cooldowns.keys():
+		_near_miss_cooldowns[key] = float(_near_miss_cooldowns[key]) - delta
+		if float(_near_miss_cooldowns[key]) <= 0.0:
+			_near_miss_cooldowns.erase(key)
+
+	var candidates: Array[Node] = []
+	candidates.append_array(get_tree().get_nodes_in_group("traffic_cars"))
+	candidates.append_array(get_tree().get_nodes_in_group("race_opponents"))
+
+	var drafting_now := false
+	for node in candidates:
+		if node == self or not (node is Node3D) or not is_instance_valid(node):
+			continue
+		var target := node as Node3D
+		var delta_pos := target.global_position - global_position
+		delta_pos.y = 0.0
+		var fwd_dist := forward.dot(delta_pos)
+		var lat_dist := absf(right.dot(delta_pos))
+		var target_fwd := -target.global_basis.z
+		target_fwd.y = 0.0
+		var same_dir := target_fwd.length_squared() > 0.01 and forward.dot(target_fwd.normalized()) > 0.65
+
+		# Slipstream cone: 5-28m ahead, < 2.8m lateral, > 80 km/h
+		if kph > 80.0 and same_dir and fwd_dist >= 5.0 and fwd_dist <= 28.0 and lat_dist < 2.8:
+			drafting_now = true
+			draft_charge = minf(1.0, draft_charge + delta * 0.62)
+			_slingshot_target = target
+			if draft_charge >= 0.45:
+				_slingshot_armed = true
+
+		# Near miss: close pass at > 90 km/h
+		var tid := target.get_instance_id()
+		if kph > 90.0 and absf(fwd_dist) < 4.2 and lat_dist > 1.4 and lat_dist < 3.4 and not _near_miss_cooldowns.has(tid):
+			_near_miss_cooldowns[tid] = 2.6
+			nitro_fuel = minf(100.0, nitro_fuel + 14.0)
+			near_miss_triggered.emit(String(target.name))
+
+	if not drafting_now:
+		if _slingshot_armed and _slingshot_target != null and is_instance_valid(_slingshot_target):
+			var overtake_delta := _slingshot_target.global_position - global_position
+			overtake_delta.y = 0.0
+			var fwd_after := forward.dot(overtake_delta)
+			if fwd_after < -1.5 and overtake_delta.length() < 22.0:
+				nitro_fuel = minf(100.0, nitro_fuel + 45.0)
+				boost_timer = maxf(boost_timer, 0.55)
+				boost_amount = maxf(boost_amount, 0.14)
+				if has_node("/root/AudioManager"):
+					AudioManager.play_slingshot_chime()
+				slingshot_overtake.emit(String(_slingshot_target.name))
+				_slingshot_armed = false
+				_slingshot_target = null
+				draft_charge = 0.0
+				return
+		draft_charge = move_toward(draft_charge, 0.0, delta * 0.35)
+		if draft_charge < 0.1:
+			_slingshot_armed = false
+			_slingshot_target = null
 
 
 func _on_pause_restart() -> void:

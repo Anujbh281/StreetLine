@@ -7,6 +7,7 @@ const MODE_SELECTOR_SCENE := preload("res://scenes/ui/ModeSelectorOverlay.tscn")
 const LAN_LOBBY_SCENE := preload("res://scenes/ui/LanLobbyOverlay.tscn")
 const ACHIEVEMENTS_SCENE := preload("res://scenes/ui/AchievementsOverlay.tscn")
 const ShowroomStage := preload("res://scripts/ui/ShowroomStage.gd")
+const ShowroomTheme := preload("res://scripts/ui/ShowroomTheme.gd")
 const ICON_NETWORK := preload("res://assets/ui/icons/icon_network.svg")
 const PEDESTAL_TOP_Y := 0.34
 const PEDESTAL_RADIUS := 3.55
@@ -915,17 +916,8 @@ func _show_feature_overlay(section: String) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_feature_overlay.add_child(center)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(720.0, 610.0)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#100D20")
-	style.border_color = Color("#38BDF8")
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(10)
-	style.content_margin_left = 28.0
-	style.content_margin_right = 28.0
-	style.content_margin_top = 24.0
-	style.content_margin_bottom = 22.0
-	panel.add_theme_stylebox_override("panel", style)
+	panel.custom_minimum_size = Vector2(600.0, 0.0)
+	panel.add_theme_stylebox_override("panel", ShowroomTheme.make_modal_panel_style(ShowroomStyle.SKY_CYAN))
 	center.add_child(panel)
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 13)
@@ -1058,6 +1050,7 @@ func _make_feature_button(text: String, action: Callable, accent: Color = Color(
 	button.text = text
 	button.custom_minimum_size = Vector2(0.0, 38.0)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_font_override("font", _font_bold)
 	button.add_theme_font_size_override("font_size", 15)

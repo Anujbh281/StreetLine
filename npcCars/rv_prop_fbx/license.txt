@@ -1,0 +1,11 @@
+Model Information:
+* title:	RV PROP_FBX
+* source:	https://sketchfab.com/3d-models/rv-prop-fbx-b2575276a8a243e096669ca9efed3db8
+* author:	birdf5994 (https://sketchfab.com/birdf5994)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "RV PROP_FBX" (https://sketchfab.com/3d-models/rv-prop-fbx-b2575276a8a243e096669ca9efed3db8) by birdf5994 (https://sketchfab.com/birdf5994) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

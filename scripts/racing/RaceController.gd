@@ -11,6 +11,8 @@ const RESULTS_SCENE := preload("res://scenes/ui/RaceResultsOverlay.tscn")
 const RIVAL_SCRIPT := preload("res://scripts/vehicles/RivalAI.gd")
 const REMOTE_SCRIPT := preload("res://scripts/vehicles/RemoteVehicle.gd")
 const POSITION_TRACKER_SCRIPT := preload("res://scripts/racing/RacePositionTracker.gd")
+const TRAFFIC_CAR_SCRIPT := preload("res://scripts/vehicles/TrafficCar.gd")
+const STYLE_SCORE_SCRIPT := preload("res://scripts/racing/StyleScoreManager.gd")
 
 const SNAPSHOT_INTERVAL := 0.05  # 20 Hz unreliable_ordered LAN updates
 const DRIFT_GRACE_TIME := 2.6
@@ -21,6 +23,8 @@ var is_multiplayer: bool = false
 var local_vehicle: CharacterBody3D
 var rival_ai: CharacterBody3D
 var remote_vehicles: Dictionary = {}   # peer_id -> RemoteVehicle
+var traffic_cars: Array[CharacterBody3D] = []
+var style_manager: Node
 
 # Race timing & countdown
 var phase: String = "COUNTDOWN"   # "WAITING", "COUNTDOWN", "RACING", "FINISHED"
@@ -167,6 +171,12 @@ func _spawn_vehicles() -> void:
 		local_vehicle.connect("wall_hit", _on_local_wall_hit)
 	if local_vehicle.has_signal("restart_triggered"):
 		local_vehicle.connect("restart_triggered", _on_restart_requested)
+	if local_vehicle.has_signal("slingshot_overtake"):
+		local_vehicle.connect("slingshot_overtake", func(_t: String): _show_banner("SLINGSHOT OVERTAKE!  +NITRO", Color("#38BDF8"), 1.5))
+	if local_vehicle.has_signal("clean_air_landed"):
+		local_vehicle.connect("clean_air_landed", func(air_s: float): _show_banner("CLEAN AIR  %.1fs  +NITRO" % air_s, Color("#2DD4BF"), 1.4))
+	if local_vehicle.has_signal("sloppy_air_landed"):
+		local_vehicle.connect("sloppy_air_landed", func(_air_s: float): _show_banner("HEAVY LANDING", Color("#FB923C"), 1.0))
 
 	# Spawn LAN RemoteVehicle puppets
 	if is_multiplayer:
@@ -180,6 +190,7 @@ func _spawn_vehicles() -> void:
 			var c_idx := int(p.get("color_index", 0))
 			var col: Color = RaceConfig.PLAYER_COLORS[posmod(c_idx, RaceConfig.PLAYER_COLORS.size())]["color"]
 			remote.name = "Remote_%d" % pid
+			remote.add_to_group("race_opponents")
 			track.add_child(remote)
 			remote.call("setup", pid, String(p.get("name", "RACER")), col, int(p.get("car_index", 0)), slots[s_idx])
 			remote_vehicles[pid] = remote
@@ -188,6 +199,7 @@ func _spawn_vehicles() -> void:
 		var ai_slot := slots[mini(1, slots.size() - 1)]
 		rival_ai = CharacterBody3D.new()
 		rival_ai.name = "RivalAI"
+		rival_ai.add_to_group("race_opponents")
 		rival_ai.set_script(RIVAL_SCRIPT)
 		rival_ai.transform = ai_slot
 		rival_ai.set("path_points", track.path_points)
@@ -200,6 +212,40 @@ func _spawn_vehicles() -> void:
 		rival_ai.set("acceleration_ms", 14.2 if mode == RaceConfig.Mode.DRAG else 13.0)
 		track.add_child(rival_ai)
 		rival_ai.call("set_display_info", "RIVAL", Color("#FB7185"))
+
+	_spawn_traffic_cars()
+
+
+func _spawn_traffic_cars() -> void:
+	if is_multiplayer or mode == RaceConfig.Mode.DRAG or mode == RaceConfig.Mode.DRIFT:
+		return
+	var tid := track.track_id
+	if tid != "sprint" and tid != "canyon" and tid != "circuit":
+		return
+	var pts := track.path_points
+	if pts.size() < 16:
+		return
+
+	var count := 10 if tid == "sprint" else (6 if tid == "canyon" else 4)
+	var lanes := [-4.8, 4.8, -4.0, 4.0]
+	var n := pts.size()
+	var start_frac := 0.10
+	var end_frac := 0.86
+
+	for k in count:
+		var frac := lerpf(start_frac, end_frac, float(k) / float(maxi(count - 1, 1)))
+		var wp_idx := clampi(int(frac * float(n - 2)), 3, n - 3)
+		var lane: float = lanes[k % lanes.size()]
+		var p := pts[wp_idx]
+		var fwd := (pts[wp_idx + 1] - p).normalized()
+		var right := fwd.cross(Vector3.UP).normalized()
+
+		var tc: CharacterBody3D = TRAFFIC_CAR_SCRIPT.new()
+		tc.name = "TrafficCar_%d" % k
+		tc.configure(k % 3, pts, track.is_closed_loop, lane, wp_idx + 1)
+		tc.transform = Transform3D(Basis(Vector3.UP, atan2(-fwd.x, -fwd.z)), p + right * lane + Vector3(0.0, 0.08, 0.0))
+		track.add_child(tc)
+		traffic_cars.append(tc)
 
 
 func _build_race_hud() -> void:
@@ -290,6 +336,12 @@ func _build_race_hud() -> void:
 	results_overlay.main_menu_requested.connect(_on_main_menu_requested)
 	hud_layer.add_child(results_overlay)
 
+	# Risky driving style score & combo multiplier HUD
+	style_manager = STYLE_SCORE_SCRIPT.new()
+	style_manager.name = "StyleScoreManager"
+	add_child(style_manager)
+	style_manager.setup(local_vehicle, track, hud_layer)
+
 
 func _connect_lan_signals() -> void:
 	if not is_multiplayer:
@@ -347,6 +399,9 @@ func _apply_countdown_lock(locked: bool) -> void:
 		local_vehicle.set("race_locked", locked)
 	if rival_ai != null:
 		rival_ai.set("is_locked", locked)
+	for tc in traffic_cars:
+		if is_instance_valid(tc):
+			tc.is_locked = locked
 
 
 func _process(delta: float) -> void:
@@ -473,22 +528,33 @@ func _update_sprint_mode() -> void:
 		return
 	var curr_pos := local_vehicle.global_position
 	var last_cp_idx := checkpoint_positions.size() - 1
-	if next_cp_slot < last_cp_idx:
+	while next_cp_slot < last_cp_idx:
 		var target_cp := checkpoint_positions[next_cp_slot]
-		if _segment_reaches_checkpoint(_prev_local_pos, curr_pos, target_cp, 24.0):
+		if _segment_reaches_checkpoint(_prev_local_pos, curr_pos, target_cp, 34.0):
 			AudioManager.play_checkpoint()
 			_show_banner("SPLIT %s" % _fmt_time(race_time), Color("#A855F7"), 1.2)
 			next_cp_slot += 1
-	elif crossed_finish_plane(_prev_local_pos, curr_pos):
+		else:
+			break
+
+	var best_index: int = POSITION_TRACKER_SCRIPT.nearest_path_index(
+		curr_pos,
+		track.path_points
+	)
+	var start_idx := maxi(0, int(track.get("_open_path_start_index")))
+	var fin_idx := int(track.get("_open_path_finish_index"))
+	if fin_idx <= start_idx:
+		fin_idx = maxi(start_idx + 1, track.path_points.size() - 1)
+
+	var past_finish_plane := crossed_finish_plane(_prev_local_pos, curr_pos) or (
+		best_index >= fin_idx and (curr_pos - _finish_origin).dot(_finish_fwd) >= 0.0
+	)
+	if past_finish_plane and (next_cp_slot >= last_cp_idx - 1 or best_index >= fin_idx - 4):
 		player_progress = 1.0
 		_finish_local_race()
 		return
 
-	var best_index: int = POSITION_TRACKER_SCRIPT.nearest_path_index(
-		local_vehicle.global_position,
-		track.path_points
-	)
-	player_progress = POSITION_TRACKER_SCRIPT.clamp_progress(best_index, track.path_points)
+	player_progress = clampf(float(best_index - start_idx) / float(maxi(fin_idx - start_idx, 1)), 0.0, 0.99)
 
 
 func _update_drift_mode(delta: float) -> void:

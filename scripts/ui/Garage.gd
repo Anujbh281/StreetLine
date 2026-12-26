@@ -3,6 +3,8 @@ extends Node2D
 const VehicleCustomizer := preload("res://scripts/vehicles/VehicleCustomizer.gd")
 const GarageStyle := preload("res://scripts/ui/GarageStyle.gd")
 const ShowroomStage := preload("res://scripts/ui/ShowroomStage.gd")
+const ShowroomStyle := preload("res://scripts/ui/ShowroomStyle.gd")
+const ShowroomTheme := preload("res://scripts/ui/ShowroomTheme.gd")
 const MODE_SELECTOR_SCENE := preload("res://scenes/ui/ModeSelectorOverlay.tscn")
 const LAN_LOBBY_SCENE := preload("res://scenes/ui/LanLobbyOverlay.tscn")
 const ACHIEVEMENTS_SCENE := preload("res://scenes/ui/AchievementsOverlay.tscn")
@@ -304,105 +306,109 @@ func _make_stat_card(stat_name: String, icon_kind: String, accent: Color) -> Con
 
 
 func _build_bottom_dock() -> void:
-	var dock := HBoxContainer.new()
-	dock.anchor_left = 0.5
-	dock.anchor_right = 0.5
-	dock.anchor_top = 1.0
-	dock.anchor_bottom = 1.0
-	dock.position = Vector2(-340, -78)
-	dock.custom_minimum_size = Vector2(680, 56)
-	dock.alignment = BoxContainer.ALIGNMENT_CENTER
-	dock.add_theme_constant_override("separation", 14)
-	overlay.add_child(dock)
-
-	var sp_btn := GarageStyle.AngledButton.new("SINGLE PLAYER", 16.0, false, GarageStyle.CYAN)
-	sp_btn.custom_minimum_size = Vector2(205, 48)
-	sp_btn.pressed.connect(_open_single_player)
-	dock.add_child(sp_btn)
-
-	var cust_btn := GarageStyle.AngledButton.new("CUSTOMIZE CAR", 14.0, true, GarageStyle.CYAN)
-	cust_btn.custom_minimum_size = Vector2(236, 56)
-	cust_btn.pressed.connect(_toggle_customize_drawer)
-	dock.add_child(cust_btn)
-
-	var mp_btn := GarageStyle.AngledButton.new("MULTIPLAYER", -16.0, false, GarageStyle.VIOLET)
-	mp_btn.custom_minimum_size = Vector2(205, 48)
-	mp_btn.pressed.connect(_open_multiplayer)
-	dock.add_child(mp_btn)
+	ShowroomTheme.build_unified_bottom_dock(
+		overlay,
+		"► PLAY",
+		_open_single_player,
+		[
+			{"label": "HOME", "icon": GarageStyle.make_icon("home", Color.WHITE, 20), "accent": ShowroomStyle.CYAN_PRIMARY, "callback": _go_home},
+			{"label": "CUSTOMIZE", "icon": GarageStyle.make_icon("gear", Color.WHITE, 20), "accent": ShowroomStyle.CYAN_GLOW, "callback": _toggle_customize_drawer},
+			{"label": "LAN", "icon": load("res://assets/ui/icons/icon_network.svg"), "accent": ShowroomStyle.DOCK_TRIM_PURPLE, "callback": _open_multiplayer},
+			{"label": "AWARDS", "icon": GarageStyle.make_icon("crown", ShowroomStyle.GOLD, 20), "accent": ShowroomStyle.GOLD, "callback": _open_achievements},
+		]
+	)
 
 
 func _build_customize_drawer() -> void:
+	var panel := PanelContainer.new()
+	panel.name = "CustomDrawer"
+	panel.position = Vector2(340, 140)
+	panel.custom_minimum_size = Vector2(356.0, 0.0)
+	panel.add_theme_stylebox_override("panel", ShowroomTheme.make_modal_panel_style(ShowroomStyle.SKY_CYAN))
+	panel.visible = false
+	overlay.add_child(panel)
+	custom_drawer = panel
+
 	var dv := VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 8)
+	dv.add_theme_constant_override("separation", 12)
+	panel.add_child(dv)
 
 	var header := HBoxContainer.new()
-	var title := _label("CUSTOMIZE CAR", 13, GarageStyle.CYAN, true)
+	header.add_theme_constant_override("separation", 10)
+	var title := _label("CUSTOMIZE CAR", 16, ShowroomStyle.SKY_CYAN, true)
+	title.add_theme_font_override("font", ShowroomStyle.make_font(0.72, -0.08, 1))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	var close_b := GarageStyle.AngledButton.new("✕", 6.0, false, GarageStyle.CYAN)
-	close_b.custom_minimum_size = Vector2(30, 24)
+	var close_b := ShowroomTheme.make_modal_button("X", ShowroomStyle.SKY_CYAN, false)
+	close_b.custom_minimum_size = Vector2(36.0, 32.0)
+	close_b.size_flags_horizontal = Control.SIZE_SHRINK_END
 	close_b.pressed.connect(_toggle_customize_drawer)
 	header.add_child(close_b)
 	dv.add_child(header)
 
 	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 4)
+	tabs.add_theme_constant_override("separation", 6)
 	dv.add_child(tabs)
 	for tname in ["PAINT", "RIMS", "KIT", "EXTRAS"]:
-		var b := GarageStyle.AngledButton.new(tname, 6.0, false, GarageStyle.CYAN)
-		b.custom_minimum_size = Vector2(62, 28)
+		var b := ShowroomTheme.make_modal_button(tname, ShowroomStyle.SKY_CYAN, false)
+		b.custom_minimum_size = Vector2(0.0, 32.0)
 		b.pressed.connect(_set_tab.bind(tname))
 		tabs.add_child(b)
 		tab_buttons[tname] = b
 
 	content_box = VBoxContainer.new()
-	content_box.add_theme_constant_override("separation", 8)
+	content_box.add_theme_constant_override("separation", 10)
 	dv.add_child(content_box)
-
-	custom_drawer = GarageStyle.wrap_angled(dv, 12.0, GarageStyle.GLASS_BG_ALT, GarageStyle.GLASS_BORDER, GarageStyle.CYAN, 22, 12)
-	custom_drawer.name = "CustomDrawer"
-	custom_drawer.position = Vector2(344, 168)
-	custom_drawer.custom_minimum_size = Vector2(300, 290)
-	custom_drawer.visible = false
-	overlay.add_child(custom_drawer)
 	_refresh_drawer()
 
 
 func _build_overlays() -> void:
-	# Modal overlay for Daily/Shop and Leaderboard (other overlays lazy-instantiated for instant scene switch)
+	# Clean, tightly sized dark-glass modal overlay (zero horizontal skew fighting child text)
 	_feature_overlay = ColorRect.new()
+	_feature_overlay.name = "FeatureModalOverlay"
 	_feature_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_feature_overlay.color = Color(0.02, 0.02, 0.06, 0.72)
+	_feature_overlay.color = Color(0.02, 0.015, 0.06, 0.78)
 	_feature_overlay.visible = false
 	overlay.add_child(_feature_overlay)
 
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_feature_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	card.name = "ModalCard"
+	card.custom_minimum_size = Vector2(540.0, 0.0)
+	card.add_theme_stylebox_override("panel", ShowroomTheme.make_modal_panel_style(ShowroomStyle.SKY_CYAN))
+	center.add_child(card)
+
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 14)
+	card.add_child(box)
+
 	var fhead := HBoxContainer.new()
-	_feature_title_lbl = _label("SHOWROOM", 18, GarageStyle.CYAN, true)
+	fhead.add_theme_constant_override("separation", 12)
+	_feature_title_lbl = _label("SHOWROOM", 18, ShowroomStyle.SKY_CYAN, true)
+	_feature_title_lbl.add_theme_font_override("font", ShowroomStyle.make_font(0.72, -0.08, 1))
 	_feature_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fhead.add_child(_feature_title_lbl)
-	var fclose := GarageStyle.AngledButton.new("CLOSE", 8.0, false, GarageStyle.CYAN)
-	fclose.custom_minimum_size = Vector2(88, 30)
+
+	var fclose := ShowroomTheme.make_modal_button("CLOSE  [ESC]", ShowroomStyle.SKY_CYAN, false)
+	fclose.custom_minimum_size = Vector2(118.0, 34.0)
+	fclose.size_flags_horizontal = Control.SIZE_SHRINK_END
 	fclose.pressed.connect(func() -> void: _feature_overlay.visible = false)
 	fhead.add_child(fclose)
 	box.add_child(fhead)
 
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(480, 320)
+	var divider := ColorRect.new()
+	divider.custom_minimum_size.y = 2.0
+	divider.color = Color(0.22, 0.75, 0.96, 0.45)
+	box.add_child(divider)
+
 	_feature_content = VBoxContainer.new()
 	_feature_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_feature_content.add_theme_constant_override("separation", 8)
-	scroll.add_child(_feature_content)
-	box.add_child(scroll)
-
-	var card := GarageStyle.wrap_angled(box, 14.0, GarageStyle.GLASS_BG_ALT, GarageStyle.GLASS_BORDER, GarageStyle.CYAN, 22, 18)
-	card.anchor_left = 0.5
-	card.anchor_right = 0.5
-	card.anchor_top = 0.5
-	card.anchor_bottom = 0.5
-	card.position = Vector2(-264, -200)
-	_feature_overlay.add_child(card)
+	_feature_content.add_theme_constant_override("separation", 10)
+	box.add_child(_feature_content)
 
 
 func _glass_card(child: Control, accent: Color, pad_x: int = 16, pad_y: int = 10) -> PanelContainer:
@@ -509,27 +515,37 @@ func _refresh_drawer() -> void:
 			content_box.add_child(slider)
 			content_box.add_child(_label("CALIPER COLOR", 10, GarageStyle.TEXT_MUTED, true))
 			content_box.add_child(_swatches(CALIPER_COLORS, caliper, _set_caliper))
-			var glow_btn := GarageStyle.AngledButton.new("UNDERGLOW  •  ON" if glow_on else "UNDERGLOW  •  OFF", 8.0, glow_on, GarageStyle.CYAN)
-			glow_btn.custom_minimum_size.y = 28
+			var glow_btn := ShowroomTheme.make_modal_button("UNDERGLOW  •  ON" if glow_on else "UNDERGLOW  •  OFF", ShowroomStyle.SKY_CYAN, glow_on)
+			glow_btn.custom_minimum_size.y = 34.0
 			glow_btn.pressed.connect(_toggle_glow)
 			content_box.add_child(glow_btn)
 			content_box.add_child(_swatches(PAINTS, glow_color, _set_glow_color))
 	for key in tab_buttons:
-		var tb := tab_buttons[key] as GarageStyle.AngledButton
-		tb.is_accent = (key == tab)
-		tb.refresh_visual()
+		var tb := tab_buttons[key] as Button
+		var active_tab: bool = (String(key) == tab)
+		var norm := ShowroomStyle.make_flat_style(
+			ShowroomStyle.SKY_CYAN if active_tab else Color(0.11, 0.10, 0.24, 0.92),
+			ShowroomStyle.SKY_CYAN if active_tab else Color(0.35, 0.72, 0.95, 0.55),
+			2 if active_tab else 1, 8, 6.0, 6.0
+		)
+		var hov := ShowroomStyle.make_flat_style(
+			ShowroomStyle.SKY_CYAN.lightened(0.12) if active_tab else Color(0.17, 0.16, 0.36, 0.98),
+			ShowroomStyle.SKY_CYAN, 2, 8, 6.0, 6.0
+		)
+		ShowroomStyle.apply_button_states(tb, norm, hov, hov)
+		tb.add_theme_color_override("font_color", Color("#0F172A") if active_tab else Color.WHITE)
+		tb.add_theme_color_override("font_hover_color", Color("#0F172A") if active_tab else Color.WHITE)
 
 
 func _choices(values: Array, active: int, fn: Callable) -> Control:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 5)
+	box.add_theme_constant_override("separation", 8)
 	for start in range(0, values.size(), 2):
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 5)
+		row.add_theme_constant_override("separation", 8)
 		for i in range(start, mini(start + 2, values.size())):
-			var b := GarageStyle.AngledButton.new(String(values[i]), 8.0, i == active, GarageStyle.CYAN)
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.custom_minimum_size.y = 28
+			var b := ShowroomTheme.make_modal_button(String(values[i]), ShowroomStyle.SKY_CYAN, i == active)
+			b.custom_minimum_size.y = 34.0
 			b.pressed.connect(fn.bind(i))
 			row.add_child(b)
 		box.add_child(row)
@@ -696,9 +712,15 @@ func _open_daily_shop() -> void:
 	_clear_box(_feature_content)
 	var can_claim := not ProfileManager.has_claimed_daily()
 	var streak := int(ProfileManager.profile.get("daily_streak", 0))
-	_feature_content.add_child(_label("DAILY STREAK DAY %d  •  +500–1,200 COINS + 5 GEMS" % (streak + 1), 12, GarageStyle.TEXT_MUTED))
-	var claim_btn := GarageStyle.AngledButton.new("CLAIM DAILY REWARD" if can_claim else "DAILY REWARD CLAIMED TODAY", 8.0, can_claim, GarageStyle.GOLD)
-	claim_btn.custom_minimum_size.y = 34
+	var streak_lbl := _label("DAILY STREAK DAY %d  •  +500–1,200 COINS + 5 GEMS" % (streak + 1), 13, ShowroomStyle.TEXT_SECONDARY)
+	streak_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_feature_content.add_child(streak_lbl)
+
+	var claim_btn := ShowroomTheme.make_modal_button(
+		"CLAIM DAILY REWARD" if can_claim else "DAILY REWARD CLAIMED TODAY",
+		ShowroomStyle.GOLD,
+		can_claim
+	)
 	claim_btn.disabled = not can_claim
 	claim_btn.pressed.connect(func() -> void:
 		ProfileManager.claim_daily_reward()
@@ -708,9 +730,10 @@ func _open_daily_shop() -> void:
 	)
 	_feature_content.add_child(claim_btn)
 
-	_feature_content.add_child(_label("PERFORMANCE UPGRADES", 12, GarageStyle.CYAN, true))
-	var tune_btn := GarageStyle.AngledButton.new("STREET TUNE  •  5,000 COINS", 8.0, false, GarageStyle.CYAN)
-	tune_btn.custom_minimum_size.y = 34
+	var upg_hdr := _label("PERFORMANCE UPGRADES", 13, ShowroomStyle.SKY_CYAN, true)
+	_feature_content.add_child(upg_hdr)
+
+	var tune_btn := ShowroomTheme.make_modal_button("STREET TUNE  •  5,000 COINS", ShowroomStyle.SKY_CYAN, false)
 	tune_btn.pressed.connect(func() -> void:
 		ProfileManager.buy_upgrade("street_tune", 5000)
 		_refresh_currency()
@@ -718,8 +741,7 @@ func _open_daily_shop() -> void:
 	)
 	_feature_content.add_child(tune_btn)
 
-	var tire_btn := GarageStyle.AngledButton.new("TIRE COMPOUND  •  3 TOKENS", 8.0, false, GarageStyle.VIOLET)
-	tire_btn.custom_minimum_size.y = 34
+	var tire_btn := ShowroomTheme.make_modal_button("TIRE COMPOUND  •  3 TOKENS", ShowroomStyle.DOCK_TRIM_PURPLE, false)
 	tire_btn.pressed.connect(func() -> void:
 		ProfileManager.buy_upgrade("tire_compound", 3, "tokens")
 		_refresh_currency()

@@ -8,6 +8,7 @@ var camera_heading: float = 0.0
 var camera_orbit_yaw: float = 0.0
 var camera_orbit_pitch: float = 0.0
 var camera_distance_scale: float = 1.0
+var _shake_strength: float = 0.0
 
 var _vehicle: CharacterBody3D
 
@@ -99,7 +100,16 @@ func update(delta: float, speed_ratio: float, drift_state_index: int, slip_angle
 	var rot_rate := 11.0 if camera_mode != 2 else 28.0
 	var camera_position := chase_camera.global_position.lerp(target_position, 1.0 - exp(-pos_rate * maxf(delta, 0.001)))
 	var orientation := chase_camera.global_basis.slerp(desired_basis, 1.0 - exp(-rot_rate * maxf(delta, 0.001)))
+	var target_shake := 0.032 if boost_active else 0.0
+	_shake_strength = maxf(target_shake, lerpf(_shake_strength, 0.0, 1.0 - exp(-10.0 * maxf(delta, 0.001))))
+	if _shake_strength > 0.001:
+		var t_ms := float(Time.get_ticks_msec()) * 0.045
+		camera_position += right * (sin(t_ms * 1.7) * _shake_strength) + Vector3.UP * (cos(t_ms * 2.3) * _shake_strength * 0.7)
 	chase_camera.global_transform = Transform3D(orientation, camera_position)
 
-	var target_fov := 68.0 + clampf(speed_ratio, 0.0, 1.0) * 10.0 + (3.5 if boost_active else 0.0)
-	chase_camera.fov = lerpf(chase_camera.fov, clampf(target_fov, 66.0, 82.0), 1.0 - exp(-6.0 * maxf(delta, 0.001)))
+	var target_fov := 68.0 + clampf(speed_ratio, 0.0, 1.0) * 10.0 + (4.5 if boost_active else 0.0)
+	chase_camera.fov = lerpf(chase_camera.fov, clampf(target_fov, 66.0, 84.0), 1.0 - exp(-6.0 * maxf(delta, 0.001)))
+
+
+func add_shake(amount: float) -> void:
+	_shake_strength = maxf(_shake_strength, clampf(amount, 0.0, 0.25))

@@ -33,7 +33,7 @@ static func crossed_finish_plane(
 	var t := -prev_distance / (curr_distance - prev_distance)
 	var hit_rel := prev_rel.lerp(curr_rel, t)
 	var lateral_distance := hit_rel.dot(finish_right)
-	return absf(lateral_distance) <= road_half_width * 1.5
+	return absf(lateral_distance) <= maxf(road_half_width * 1.6, road_half_width + 4.5)
 
 
 static func nearest_path_index(position: Vector3, path_points: PackedVector3Array) -> int:

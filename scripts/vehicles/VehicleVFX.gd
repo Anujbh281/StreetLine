@@ -7,6 +7,9 @@ const SKID_POOL_SIZE := 180
 const SKID_SPAWN_INTERVAL := 0.028
 
 var smoke_emitters: Array[GPUParticles3D] = []
+var nitro_flames: Array[MeshInstance3D] = []
+var nitro_particles: Array[GPUParticles3D] = []
+var _nitro_flame_mat: StandardMaterial3D
 var skid_multimesh: MultiMesh
 var _skid_write_index: int = 0
 var _skid_spawn_timer: float = 0.0
@@ -87,6 +90,74 @@ func setup_skid_pool(parent_node: Node3D, pool_size: int = SKID_POOL_SIZE) -> vo
 func update_smoke(emitting: bool) -> void:
 	for emitter in smoke_emitters:
 		emitter.emitting = emitting
+
+
+func setup_nitro_flames(parent_node: Node3D) -> void:
+	_nitro_flame_mat = StandardMaterial3D.new()
+	_nitro_flame_mat.albedo_color = Color("#38BDF8")
+	_nitro_flame_mat.emission_enabled = true
+	_nitro_flame_mat.emission = Color("#22D3EE")
+	_nitro_flame_mat.emission_energy_multiplier = 4.2
+	_nitro_flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_nitro_flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.02
+	cone.bottom_radius = 0.12
+	cone.height = 0.72
+	cone.radial_segments = 10
+	cone.material = _nitro_flame_mat
+
+	var spark_mesh := QuadMesh.new()
+	spark_mesh.size = Vector2(0.24, 0.24)
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.albedo_color = Color(0.25, 0.88, 1.0, 0.85)
+	spark_mat.emission_enabled = true
+	spark_mat.emission = Color("#38BDF8")
+	spark_mat.emission_energy_multiplier = 3.0
+	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	spark_mesh.material = spark_mat
+
+	for side: float in [-0.46, 0.46]:
+		var flame := MeshInstance3D.new()
+		flame.name = "NitroFlame"
+		flame.mesh = cone
+		flame.position = Vector3(side, 0.30, 2.25)
+		flame.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		flame.visible = false
+		parent_node.add_child(flame)
+		nitro_flames.append(flame)
+
+		var p := GPUParticles3D.new()
+		p.name = "NitroSparks"
+		p.position = Vector3(side, 0.30, 2.05)
+		p.amount = 18
+		p.lifetime = 0.26
+		p.emitting = false
+		p.draw_pass_1 = spark_mesh
+		var pm := ParticleProcessMaterial.new()
+		pm.direction = Vector3(0.0, 0.0, 1.0)
+		pm.spread = 16.0
+		pm.initial_velocity_min = 6.0
+		pm.initial_velocity_max = 11.0
+		pm.gravity = Vector3.ZERO
+		pm.scale_min = 0.4
+		pm.scale_max = 0.9
+		p.process_material = pm
+		parent_node.add_child(p)
+		nitro_particles.append(p)
+
+
+func update_nitro(active: bool) -> void:
+	var pulse := 0.85 + 0.25 * sin(float(Time.get_ticks_msec()) * 0.032)
+	for flame in nitro_flames:
+		flame.visible = active
+		if active:
+			flame.scale = Vector3(1.0, pulse, 1.0)
+	for p in nitro_particles:
+		p.emitting = active
 
 
 func stamp_skid_marks(

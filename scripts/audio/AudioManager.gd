@@ -145,6 +145,10 @@ func _synthesize_all_streams() -> void:
 	_streams["ui_click"] = _make_chime([520.0, 780.0], 0.075, 0.20)
 	_streams["ui_swoosh"] = _make_swoosh(0.18)
 	_streams["achievement"] = _make_chime([587.3, 740.0, 880.0, 1174.7, 1480.0], 0.85, 0.30)
+	_streams["slingshot"] = _make_chime([784.0, 1046.5, 1318.5], 0.28, 0.34)
+	_streams["nitro_rush"] = _make_swoosh(0.42)
+	_streams["clean_air"] = _make_chime([659.3, 987.8], 0.22, 0.28)
+	_streams["prop_hit"] = _make_tone_burst(185.0, 0.11, 0.32, 0.25)
 	_streams["menu_ambient"] = _make_menu_ambient()
 	_streams["race_music"] = _make_synthwave_loop()
 
@@ -319,6 +323,23 @@ func play_ui_swoosh() -> void:
 
 func play_achievement() -> void:
 	play_sfx("achievement", -4.0, 1.0)
+
+
+func play_slingshot_chime() -> void:
+	play_sfx("slingshot", -4.0, 1.05)
+
+
+func play_nitro_rush() -> void:
+	play_sfx("nitro_rush", -5.5, 1.08)
+
+
+func play_clean_air() -> void:
+	play_sfx("clean_air", -5.0, 1.0)
+
+
+func play_prop_hit(impact_speed: float) -> void:
+	var norm := clampf(impact_speed / 35.0, 0.15, 1.0)
+	play_sfx("prop_hit", lerpf(-14.0, -4.5, norm), lerpf(0.85, 1.25, norm))
 
 
 func get_loaded_stream_names() -> Array:
@@ -510,20 +531,31 @@ func _make_swoosh(dur: float) -> AudioStreamWAV:
 
 
 func _make_menu_ambient() -> AudioStreamWAV:
-	# Soft 4-second deep-indigo synth pad loop
-	var dur := 4.0
+	# Seamless 8-second warm dark-showroom ambient pad (integer cycles -> zero loop click)
+	var dur := 8.0
 	var n := int(SAMPLE_RATE * dur)
 	var data := PackedFloat32Array()
 	data.resize(n)
-	var freqs := [110.0, 130.75, 164.75, 220.0] # Am7 warm lush pad
+	# Warm Am9sus4 chord frequencies with exact integer cycles over 8.0s
+	var freqs := [55.0, 110.0, 165.0, 196.0, 220.0, 247.0]
+	var weights := [0.22, 0.24, 0.16, 0.12, 0.10, 0.06]
+	var lp := 0.0
 	for i in n:
 		var t := float(i) / float(SAMPLE_RATE)
-		var breath := 0.72 + 0.28 * sin(TAU * 0.25 * t)
+		var swell := 0.78 + 0.22 * sin(TAU * 0.125 * t)
+		var sub_swell := 0.85 + 0.15 * cos(TAU * 0.25 * t)
 		var sig := 0.0
 		for k in freqs.size():
-			sig += sin(TAU * float(freqs[k]) * t) * 0.14
-			sig += sin(TAU * float(freqs[k]) * 1.003 * t + 0.4) * 0.06
-		data[i] = sig * breath * 0.52
+			var f := float(freqs[k])
+			var w := float(weights[k])
+			# Soft detuned pair using exact integer-cycle +/- 0.125 Hz offsets
+			var s1 := sin(TAU * f * t)
+			var s2 := sin(TAU * (f + 0.125) * t + 0.5)
+			# Gentle triangle warmth on lower voices
+			var tri := (2.0 / PI) * asin(s1) if k < 2 else s1
+			sig += (s1 * 0.65 + s2 * 0.25 + tri * 0.10) * w
+		lp = lerpf(lp, sig, 0.08)
+		data[i] = clampf(lp * swell * sub_swell * 0.34, -0.95, 0.95)
 	return _pack_pcm16(data, true)
 
 

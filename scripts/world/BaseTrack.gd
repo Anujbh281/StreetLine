@@ -20,6 +20,10 @@ var ground_aabb: AABB = AABB()
 var _open_path_start_index: int = 1
 var _open_path_finish_index: int = -1
 var _gantry_keepout_positions: Array[Vector3] = []
+var _alt_paths: Array[Dictionary] = []
+var _building_footprints: Array[Rect2] = []
+
+const REACTIVE_PROP_SCRIPT := preload("res://scripts/world/ReactiveProp.gd")
 
 # Track mood tuning (override in subclasses before spawning buildings/lights)
 var building_emission_energy: float = 1.0
@@ -189,18 +193,29 @@ func get_surface_info(world_pos: Vector3) -> Dictionary:
 	var min_d := _distance_to_path_2d(p2)
 	if min_d <= road_half_width:
 		return {"name": "ASPHALT", "grip": 1.0, "drag": 1.0}
-	elif min_d <= shoulder_half_width:
+	for alt in _alt_paths:
+		var alt_pts: PackedVector3Array = alt["points"]
+		var alt_hw := float(alt["half_width"])
+		if _distance_to_polyline_2d(p2, alt_pts, false) <= alt_hw:
+			return {"name": "ASPHALT", "grip": 1.0, "drag": 1.0}
+	if min_d <= shoulder_half_width:
 		return {"name": "SHOULDER", "grip": 0.90, "drag": 1.18}
 	return {"name": "OFF-ROAD", "grip": 0.78, "drag": 1.65}
 
 
 func _distance_to_path_2d(p: Vector2) -> float:
-	var n := path_points.size()
-	var seg_count := n if is_closed_loop else (n - 1)
+	return _distance_to_polyline_2d(p, path_points, is_closed_loop)
+
+
+func _distance_to_polyline_2d(p: Vector2, pts: PackedVector3Array, closed: bool) -> float:
+	var n := pts.size()
+	if n < 2:
+		return 99999.0
+	var seg_count := n if closed else (n - 1)
 	var best := 99999.0
 	for i in seg_count:
-		var a3 := path_points[i]
-		var b3 := path_points[(i + 1) % n]
+		var a3 := pts[i]
+		var b3 := pts[(i + 1) % n]
 		var a := Vector2(a3.x, a3.z)
 		var b := Vector2(b3.x, b3.z)
 		var ab := b - a
@@ -450,7 +465,9 @@ func _build_ribbon_guardrails(
 	with_curbs: bool = true,
 	curb_offset: float = -1.0,
 	rail_height: float = 1.25,
-	reflector_color: Color = Color("#FACC15")
+	reflector_color: Color = Color("#FACC15"),
+	skip_ranges_left: Array[Vector2i] = [],
+	skip_ranges_right: Array[Vector2i] = []
 ) -> void:
 	var n := pts.size()
 	var seg_count := n if closed else (n - 1)
@@ -480,6 +497,9 @@ func _build_ribbon_guardrails(
 		var rot_b := Basis(Vector3.UP, yaw)
 
 		for side: float in [-1.0, 1.0]:
+			var skip_list := skip_ranges_left if side < 0.0 else skip_ranges_right
+			if _is_index_in_ranges(i, skip_list):
+				continue
 			var wall_pos := mid + right * (side * offset_from_center) + Vector3.UP * (rail_height * 0.5)
 			var col := CollisionShape3D.new()
 			var box := BoxShape3D.new()
@@ -505,8 +525,9 @@ func _build_ribbon_guardrails(
 	var box_mesh := BoxMesh.new()
 	box_mesh.size = Vector3.ONE
 	for side: float in [-1.0, 1.0]:
-		_add_swept_barrier_surface(pts, offset_from_center, side, rail_height, closed, [0, 1, 2, 4, 5], _barrier_mat, "BarrierWall")
-		_add_swept_barrier_surface(pts, offset_from_center, side, rail_height, closed, [3], _barrier_cap_mat, "BarrierCap")
+		var skip_list := skip_ranges_left if side < 0.0 else skip_ranges_right
+		_add_swept_barrier_surface(pts, offset_from_center, side, rail_height, closed, [0, 1, 2, 4, 5], _barrier_mat, "BarrierWall", skip_list)
+		_add_swept_barrier_surface(pts, offset_from_center, side, rail_height, closed, [3], _barrier_cap_mat, "BarrierCap", skip_list)
 	if with_curbs:
 		_add_multimesh("CurbsPrimary", box_mesh, _curb_red_mat, curb_even_xforms, false)
 		_add_multimesh("CurbsSecondary", box_mesh, _curb_white_mat, curb_odd_xforms, false)
@@ -527,7 +548,8 @@ func _add_swept_barrier_surface(
 	closed: bool,
 	profile_faces: Array[int],
 	mat: Material,
-	node_name: String
+	node_name: String,
+	skip_ranges: Array[Vector2i] = []
 ) -> void:
 	var n := pts.size()
 	var seg_count := n if closed else n - 1
@@ -574,6 +596,8 @@ func _add_swept_barrier_surface(
 	for face in profile_faces:
 		var next_face := (face + 1) % profile.size()
 		for i in seg_count:
+			if _is_index_in_ranges(i, skip_ranges):
+				continue
 			var next_i := (i + 1) % n
 			var segment_length := pts[i].distance_to(pts[next_i])
 			var segment_start := travel_distances[i]
@@ -1180,6 +1204,8 @@ func _spawn_city_blocks(centers: Array[Vector3], color_palette: Array[Color], mi
 		var d := rng.randf_range(16.0, 29.0)
 		var h := rng.randf_range(min_h, max_h)
 		var yaw := float(rng.randi_range(0, 3)) * (PI * 0.5)
+		var half_ext := maxf(w, d) * 0.5 + 2.0
+		_building_footprints.append(Rect2(c.x - half_ext, c.z - half_ext, half_ext * 2.0, half_ext * 2.0))
 		var rot := Basis(Vector3.UP, yaw)
 		var col := color_palette[rng.randi_range(0, color_palette.size() - 1)]
 		var variant := rng.randi_range(0, 3)
@@ -1468,6 +1494,19 @@ func _transform_aabb(xf: Transform3D, local_aabb: AABB) -> AABB:
 	return out
 
 
+func _distance_to_building_footprints(wx: float, wz: float) -> float:
+	if _building_footprints.is_empty():
+		return 99999.0
+	var best := 99999.0
+	for rect in _building_footprints:
+		var cx := clampf(wx, rect.position.x, rect.end.x)
+		var cz := clampf(wz, rect.position.y, rect.end.y)
+		var d := Vector2(wx - cx, wz - cz).length()
+		if d < best:
+			best = d
+	return best
+
+
 ## Continuous multi-layered fBM-sculpted natural mountain ranges framing both sides
 ## and wrapping behind both Start and Finish ends, strictly masked outside the road corridor.
 func _spawn_mountain_ranges(
@@ -1521,8 +1560,8 @@ func _spawn_mountain_ranges(
 	noise_detail.seed = seed_val + 53
 	noise_detail.frequency = 0.025
 
-	# Strictly outside road + shoulder + barrier + 18m corridor
-	var corridor_safe := shoulder_half_width + 19.5
+	# Strictly outside road + shoulder + barrier + 24m corridor, AND outside all building footprints
+	var corridor_safe := shoulder_half_width + 24.0
 	var heights := PackedFloat32Array()
 	heights.resize((nx + 1) * (nz + 1))
 
@@ -1531,9 +1570,12 @@ func _spawn_mountain_ranges(
 		for ix in nx + 1:
 			var wx := min_x + float(ix) * dx
 			var d := _distance_to_path_2d(Vector2(wx, wz))
+			var d_bldg := _distance_to_building_footprints(wx, wz)
 			var y := -0.45
-			if d > corridor_safe:
-				var t := clampf((d - corridor_safe) / 72.0, 0.0, 1.0)
+			if d > corridor_safe and d_bldg > 14.0:
+				var t_road := clampf((d - corridor_safe) / 72.0, 0.0, 1.0)
+				var t_bldg := clampf((d_bldg - 14.0) / 24.0, 0.0, 1.0)
+				var t := minf(t_road, t_bldg)
 				var mask := t * t * (3.0 - 2.0 * t)
 				var fbm := noise_broad.get_noise_2d(wx, wz) * 0.5 + 0.5
 				var ridge := clampf(noise_ridge.get_noise_2d(wx, wz), 0.0, 1.0)
@@ -1640,3 +1682,252 @@ func _emit_mountain_tri(
 			col = col.lightened(0.14)
 		st.set_color(col)
 		st.add_vertex(v)
+
+
+func _is_index_in_ranges(idx: int, ranges: Array[Vector2i]) -> bool:
+	for r in ranges:
+		if idx >= r.x and idx <= r.y:
+			return true
+	return false
+
+
+## Builds a smooth, grounded wedged jump ramp with glowing side guide strips.
+func _build_track_ramp(
+	pos: Vector3,
+	fwd: Vector3,
+	width: float = 7.5,
+	length: float = 16.0,
+	height: float = 1.65,
+	accent_color: Color = Color("#38BDF8")
+) -> void:
+	var f := Vector3(fwd.x, 0.0, fwd.z).normalized()
+	var right := f.cross(Vector3.UP).normalized()
+	var yaw := atan2(-f.x, -f.z)
+
+	var ramp_root := StaticBody3D.new()
+	ramp_root.name = "TrackRamp"
+	ramp_root.position = pos
+	ramp_root.rotation.y = yaw
+	ramp_root.collision_layer = 1
+	ramp_root.collision_mask = 1
+	add_child(ramp_root)
+
+	var hw := width * 0.5
+	var hl := length * 0.5
+	# Wedge vertices in local space: -Z is forward (high end), +Z is entry (y=0)
+	var v_fl := Vector3(-hw, height, -hl)
+	var v_fr := Vector3(hw, height, -hl)
+	var v_bl := Vector3(-hw, 0.0, hl)
+	var v_br := Vector3(hw, 0.0, hl)
+	var v_bfl := Vector3(-hw, 0.0, -hl)
+	var v_bfr := Vector3(hw, 0.0, -hl)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Top slope
+	st.add_vertex(v_bl); st.add_vertex(v_br); st.add_vertex(v_fr)
+	st.add_vertex(v_bl); st.add_vertex(v_fr); st.add_vertex(v_fl)
+	# Back vertical face
+	st.add_vertex(v_bfl); st.add_vertex(v_fl); st.add_vertex(v_fr)
+	st.add_vertex(v_bfl); st.add_vertex(v_fr); st.add_vertex(v_bfr)
+	# Left side
+	st.add_vertex(v_bl); st.add_vertex(v_fl); st.add_vertex(v_bfl)
+	# Right side
+	st.add_vertex(v_br); st.add_vertex(v_bfr); st.add_vertex(v_fr)
+	st.index()
+	st.generate_normals()
+	var mesh := st.commit()
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _asphalt_mat
+	ramp_root.add_child(mi)
+
+	var col := CollisionShape3D.new()
+	col.shape = mesh.create_convex_shape()
+	ramp_root.add_child(col)
+
+	# Glowing chevron guide strips on left/right edges of the ramp
+	var strip_mat := StandardMaterial3D.new()
+	strip_mat.albedo_color = accent_color
+	strip_mat.emission_enabled = true
+	strip_mat.emission = accent_color
+	strip_mat.emission_energy_multiplier = 2.4
+	var slope_len := sqrt(length * length + height * height)
+	var pitch_ang := atan2(height, length)
+	for side: float in [-1.0, 1.0]:
+		var strip := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.24, 0.08, slope_len)
+		bm.material = strip_mat
+		strip.mesh = bm
+		strip.position = Vector3(side * (hw - 0.22), height * 0.5 + 0.04, 0.0)
+		strip.rotation.x = pitch_ang
+		ramp_root.add_child(strip)
+
+
+## Builds a split-route alternate lane branching off path_points[start_idx..end_idx].
+## Must be called after path_points is populated and before/alongside _build_ribbon_guardrails
+## (pass Vector2i(start_idx, end_idx) to skip_ranges_left/right so the split mouth is open!).
+func _build_split_route_branch(
+	start_idx: int,
+	end_idx: int,
+	side: float,
+	lateral_offset: float,
+	alt_half_width: float,
+	accent_color: Color,
+	with_ramp: bool = false,
+	branch_label: String = "SHORTCUT"
+) -> void:
+	var n := path_points.size()
+	if start_idx < 2 or end_idx >= n - 2 or end_idx <= start_idx + 3:
+		return
+
+	var alt_pts := PackedVector3Array()
+	var span := end_idx - start_idx
+	for k in range(span + 1):
+		var idx := start_idx + k
+		var p := path_points[idx]
+		var fwd := (path_points[mini(idx + 1, n - 1)] - path_points[maxi(idx - 1, 0)]).normalized()
+		var right := fwd.cross(Vector3.UP).normalized()
+		var t := float(k) / float(span)
+		var blend := sin(t * PI)
+		blend = pow(blend, 0.72)
+		alt_pts.append(p + right * (side * lateral_offset * blend))
+
+	_alt_paths.append({"points": alt_pts, "half_width": alt_half_width})
+	_build_ribbon_mesh(alt_pts, alt_half_width + 2.2, -0.015, _shoulder_mat, false, 0.04)
+	_build_ribbon_mesh(alt_pts, alt_half_width, 0.005, _asphalt_mat, false, 0.06)
+	_build_road_markings(alt_pts, alt_half_width, false, false)
+
+	# Outer guardrail sealing the outer edge of the alternate lane
+	var outer_off := alt_half_width + 2.6
+	_add_swept_barrier_surface(alt_pts, outer_off, side, 1.25, false, [0, 1, 2, 4, 5], _barrier_mat, "SplitBarrierWall_%s" % branch_label)
+	_add_swept_barrier_surface(alt_pts, outer_off, side, 1.25, false, [3], _barrier_cap_mat, "SplitBarrierCap_%s" % branch_label)
+
+	var barriers := StaticBody3D.new()
+	barriers.name = "SplitGuardrail_%s" % branch_label
+	barriers.collision_layer = 1
+	barriers.collision_mask = 1
+	add_child(barriers)
+	for i in range(alt_pts.size() - 1):
+		var a := alt_pts[i]
+		var b := alt_pts[i + 1]
+		var delta := b - a
+		delta.y = 0.0
+		var seg_len := delta.length()
+		if seg_len < 0.5:
+			continue
+		var fwd := delta / seg_len
+		var right := fwd.cross(Vector3.UP).normalized()
+		var mid := (a + b) * 0.5
+		var col := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(0.68, 1.8, seg_len + 0.4)
+		col.shape = box
+		col.position = mid + right * (side * outer_off) + Vector3.UP * 0.65
+		col.rotation.y = atan2(-fwd.x, -fwd.z)
+		barriers.add_child(col)
+
+	# Optional jump ramp in the middle of the split lane
+	if with_ramp:
+		var mid_i := alt_pts.size() / 2
+		var r_pos := alt_pts[mid_i]
+		var r_fwd := (alt_pts[mini(mid_i + 1, alt_pts.size() - 1)] - alt_pts[maxi(mid_i - 1, 0)]).normalized()
+		_build_track_ramp(r_pos, r_fwd, alt_half_width * 1.45, 16.0, 1.55, accent_color)
+
+	# Glowing overhead/roadside split chevron sign well ahead of the split entry
+	var warn_idx := maxi(1, start_idx - 3)
+	var warn_pos := path_points[warn_idx]
+	var warn_fwd := (path_points[mini(warn_idx + 1, n - 1)] - warn_pos).normalized()
+	_build_split_chevron_sign(warn_pos, warn_fwd, side, accent_color, branch_label)
+
+	# Reactive water barriers at split entry nose (forgiving, non-brick-wall)
+	var nose_idx := start_idx + 2
+	if nose_idx < alt_pts.size() + start_idx:
+		var nose_p := (path_points[nose_idx] + alt_pts[2]) * 0.5
+		var nose_fwd := (path_points[mini(nose_idx + 1, n - 1)] - path_points[nose_idx]).normalized()
+		var wb := REACTIVE_PROP_SCRIPT.new()
+		wb.set("kind", REACTIVE_PROP_SCRIPT.PropKind.WATER_BARRIER)
+		wb.position = nose_p
+		wb.rotation.y = atan2(-nose_fwd.x, -nose_fwd.z)
+		add_child(wb)
+
+
+func _build_split_chevron_sign(pos: Vector3, fwd: Vector3, side: float, accent_color: Color, label_text: String) -> void:
+	var f := Vector3(fwd.x, 0.0, fwd.z).normalized()
+	var right := f.cross(Vector3.UP).normalized()
+	var yaw := atan2(-f.x, -f.z)
+
+	var sign_root := Node3D.new()
+	sign_root.name = "SplitSign_%s" % label_text
+	sign_root.position = pos + right * (side * (road_half_width + 1.2))
+	sign_root.rotation.y = yaw
+	add_child(sign_root)
+
+	var pole_mat := StandardMaterial3D.new()
+	pole_mat.albedo_color = Color("#334155")
+	pole_mat.metallic = 0.6
+
+	var pole := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.24, 5.2, 0.24)
+	pm.material = pole_mat
+	pole.mesh = pm
+	pole.position.y = 2.6
+	sign_root.add_child(pole)
+
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = accent_color
+	glow_mat.emission_enabled = true
+	glow_mat.emission = accent_color
+	glow_mat.emission_energy_multiplier = 2.8
+
+	var board := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(4.2, 1.35, 0.22)
+	bm.material = glow_mat
+	board.mesh = bm
+	board.position = Vector3(-side * 1.4, 4.7, 0.0)
+	sign_root.add_child(board)
+
+	var lbl := Label3D.new()
+	lbl.text = ">> %s >>" % label_text if side > 0.0 else "<< %s <<" % label_text
+	lbl.font_size = 56
+	lbl.pixel_size = 0.012
+	lbl.modulate = Color("#0F172A")
+	lbl.position = Vector3(-side * 1.4, 4.7, 0.14)
+	sign_root.add_child(lbl)
+
+
+## Spawns lightweight sleeping RigidBody3D props along the roadside shoulders.
+func _spawn_reactive_props(
+	pts: PackedVector3Array,
+	closed: bool,
+	lateral_offset: float,
+	stride: int = 7,
+	seed_val: int = 909
+) -> void:
+	var n := pts.size()
+	if n < 6:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var start_i := 4 if not closed else 3
+	var end_i := (n - 5) if not closed else (n - 2)
+	for i in range(start_i, end_i, stride):
+		var p := pts[i]
+		var fwd := (pts[(i + 1) % n] - p).normalized()
+		var right := fwd.cross(Vector3.UP).normalized()
+		var side := -1.0 if (i / stride) % 2 == 0 else 1.0
+		var prop_pos := p + right * (side * lateral_offset)
+		if _distance_to_path_2d(Vector2(prop_pos.x, prop_pos.z)) < road_half_width + 1.35:
+			continue
+		if not _is_scenery_clear(prop_pos, 1.5):
+			continue
+		var prop := REACTIVE_PROP_SCRIPT.new()
+		var roll := rng.randi_range(0, 3)
+		prop.set("kind", roll)
+		prop.position = prop_pos
+		prop.rotation.y = atan2(-fwd.x, -fwd.z)
+		add_child(prop)

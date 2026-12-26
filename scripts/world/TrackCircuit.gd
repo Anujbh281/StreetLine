@@ -37,16 +37,18 @@ func _build_track_geometry() -> void:
 	]
 	path_points = _sample_rounded_loop(corners, 46.0, 7)
 
+	var n := path_points.size()
+
 	# Shoulders, normal-mapped asphalt ribbon & crisp highway markings
 	_build_ribbon_mesh(path_points, shoulder_half_width, -0.02, _shoulder_mat, true, 0.04)
 	_build_ribbon_mesh(path_points, road_half_width, 0.00, _asphalt_mat, true, 0.06)
 	_build_road_markings(path_points, road_half_width, true, true)
 	_build_ribbon_guardrails(path_points, shoulder_half_width + 0.6, true, true, road_half_width + 0.35, 1.3, Color("#FACC15"))
 	_spawn_streetlights(path_points, true, shoulder_half_width + 1.1, 3, Color("#FFD89A"), 8.6, true)
+	_spawn_reactive_props(path_points, true, road_half_width + 1.8, 8, 117)
 
 	# Sequential checkpoints around the loop
 	checkpoint_indices.clear()
-	var n := path_points.size()
 	for k in [0, int(n * 0.25), int(n * 0.50), int(n * 0.75)]:
 		checkpoint_indices.append(k)
 

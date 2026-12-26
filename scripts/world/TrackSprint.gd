@@ -42,18 +42,25 @@ func _build_track_geometry() -> void:
 	path_points = _extend_open_path_runoffs(_sample_rounded_open_path(waypoints, 85.0, 12, 22.0))
 	_build_dynamic_ground_for_path(path_points, Color("#15162A"), 280.0)
 
+	var n := path_points.size()
+
 	_build_ribbon_mesh(path_points, shoulder_half_width, -0.02, _shoulder_mat, false, 0.04)
 	_build_ribbon_mesh(path_points, road_half_width, 0.00, _asphalt_mat, false, 0.06)
 	_build_road_markings(path_points, road_half_width, false, false)
 	_build_ribbon_guardrails(path_points, shoulder_half_width + 0.6, false, true, road_half_width + 0.35, 1.35, Color("#38BDF8"))
-	_spawn_streetlights(path_points, false, shoulder_half_width + 1.15, 2, Color("#BAE6FD"), 8.8, true)
 
-	var n := path_points.size()
+	var crest_i := int(n * 0.48)
+	var crest_fwd := (path_points[mini(crest_i + 1, n - 1)] - path_points[crest_i]).normalized()
+	_build_track_ramp(path_points[crest_i], crest_fwd, 7.5, 16.0, 1.45, Color("#A855F7"))
+
+	_spawn_streetlights(path_points, false, shoulder_half_width + 1.15, 2, Color("#BAE6FD"), 8.8, true)
+	_spawn_reactive_props(path_points, false, road_half_width + 1.8, 9, 311)
+
 	checkpoint_indices = [
-		int(n * 0.20),
-		int(n * 0.40),
-		int(n * 0.60),
-		int(n * 0.80),
+		int(n * 0.18),
+		int(n * 0.38),
+		int(n * 0.58),
+		int(n * 0.78),
 		_open_path_finish_index,
 	]
 
@@ -76,10 +83,7 @@ func _build_track_geometry() -> void:
 	_build_open_end_blocker(start_pos - start_fwd * 18.0, start_fwd, end_block_w, "StartStagingBlock")
 	_build_open_end_blocker(path_points[n - 1] - finish_forward * 4.0, finish_forward, end_block_w, "RunoffEndBlock")
 
-	# Continuous multi-layered natural mountains framing both sides + wrapping behind Start & Finish
-	_spawn_mountain_ranges(path_points, Color("#241B40"), Color("#634C8A"), 305, 165.0, true)
-
-	# Roadside detailed glowing city skyline flanking the expressway
+	# Roadside detailed glowing city skyline flanking the expressway (spawned BEFORE mountains so footprints are excluded!)
 	var blocks: Array[Vector3] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 303
@@ -96,4 +100,6 @@ func _build_track_geometry() -> void:
 		78.0,
 		303
 	)
+	# Continuous multi-layered natural mountains strictly outside road AND building footprints
+	_spawn_mountain_ranges(path_points, Color("#241B40"), Color("#634C8A"), 305, 165.0, true)
 	_spawn_horizon_ridge(Vector3(40.0, 0.0, -2380.0), 2600.0, 28, Color("#1D1338"), 95.0, 240.0, 304)

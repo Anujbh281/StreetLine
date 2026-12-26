@@ -53,6 +53,12 @@ func _build_track_geometry() -> void:
 	_spawn_chevron_signs(path_points, false, shoulder_half_width + 1.6, 8.0, Color("#FACC15"))
 
 	var n := path_points.size()
+	for frac: float in [0.30, 0.72]:
+		var ri := int(n * frac)
+		var rf := (path_points[mini(ri + 1, n - 1)] - path_points[ri]).normalized()
+		_build_track_ramp(path_points[ri], rf, 7.2, 15.0, 1.4, Color("#F59E0B"))
+	_spawn_reactive_props(path_points, false, road_half_width + 1.8, 8, 717)
+
 	checkpoint_indices = [
 		int(n * 0.20),
 		int(n * 0.42),

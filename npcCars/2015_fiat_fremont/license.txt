@@ -1,0 +1,8 @@
+Model Information:
+* title:	2015 Fiat Fremont
+* source:	https://sketchfab.com/3d-models/2015-fiat-fremont-36321be7c9994874972c0c700b4cd1fa
+* author:	ActsOfDoge (https://sketchfab.com/ActsOfDoge)
+
+Model License:
+* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
+* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works

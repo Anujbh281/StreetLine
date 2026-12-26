@@ -252,7 +252,10 @@ static func _apply_aero_kit(car_root: Node3D, kit_idx: int) -> void:
 	if kit_idx <= 0:
 		return
 
-	var body_aabb := _compute_body_aabb(car_root)
+	var geom := _collect_body_geometry(car_root)
+	var body_aabb: AABB = geom["aabb"]
+	var triangles: PackedVector3Array = geom["triangles"]
+	var wheel_aabbs: Array[AABB] = geom["wheels"]
 	if body_aabb.size == Vector3.ZERO:
 		return
 
@@ -262,37 +265,251 @@ static func _apply_aero_kit(car_root: Node3D, kit_idx: int) -> void:
 
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color("#111827")
-	mat.metallic = 0.70
-	mat.roughness = 0.32
+	mat.metallic = 0.72
+	mat.roughness = 0.30
 
-	var width := clampf(body_aabb.size.x * 0.92, 1.35, 1.95)
+	var center_x := body_aabb.get_center().x
+	var width := clampf(body_aabb.size.x * 0.88, 1.25, 1.90)
+
+	# Front splitter / street lip (Kit 1 & Kit 3)
 	if kit_idx == 1 or kit_idx == 3:
+		var chin_y_limit := body_aabb.position.y + 0.14
+		var front_chin_z := -INF
+		for v in triangles:
+			if v.z > body_aabb.get_center().z and v.y <= chin_y_limit and absf(v.x - center_x) <= width * 0.36:
+				front_chin_z = maxf(front_chin_z, v.z)
+		if is_inf(front_chin_z):
+			front_chin_z = body_aabb.end.z - 0.18
+		var lip_depth := 0.24
+		var lip_z := front_chin_z + 0.01 - lip_depth * 0.5
+		var sample_y := INF
+		for sx: float in [-0.24, 0.0, 0.24]:
+			for sz: float in [front_chin_z - 0.04, front_chin_z - 0.12]:
+				var hit_y := _raycast_body_y(triangles, center_x + sx * width, sz, body_aabb.position.y - 0.5, 1.0)
+				if not is_nan(hit_y):
+					sample_y = minf(sample_y, hit_y)
+		if is_inf(sample_y):
+			sample_y = body_aabb.position.y + 0.04
 		var lip := MeshInstance3D.new()
+		lip.name = "FrontSplitter"
 		var lm := BoxMesh.new()
-		lm.size = Vector3(width, 0.08, 0.32)
+		lm.size = Vector3(width, 0.05, lip_depth)
 		lip.mesh = lm
-		lip.position = Vector3(body_aabb.get_center().x, body_aabb.position.y + 0.08, body_aabb.end.z - 0.06)
+		# Top of splitter tucks ~0.015m into the bumper underside for zero gap.
+		lip.position = Vector3(center_x, sample_y - 0.010, lip_z)
 		lip.material_override = mat
 		root.add_child(lip)
 
+	# Rear GT wing / spoiler (Kit 2 & Kit 3)
 	if kit_idx >= 2:
-		var wing_y := body_aabb.end.y - 0.04
-		var wing_z := body_aabb.position.z + 0.14
+		var wing_width := clampf(body_aabb.size.x * 0.84, 1.20, 1.80)
+		var strut_half_x := wing_width * 0.30
+		var wing_z := body_aabb.position.z + 0.24
+		var left_deck_y := NAN
+		var right_deck_y := NAN
+		var best_score := -INF
+		var min_deck_y := body_aabb.position.y + body_aabb.size.y * 0.42
+		var max_allowed_deck_y := body_aabb.end.y - 0.05
+
+		for z_off: float in [0.16, 0.22, 0.28, 0.34, 0.40, 0.46]:
+			var candidate_z := body_aabb.position.z + z_off
+			var ly := _sample_strut_deck_y(triangles, center_x - strut_half_x, candidate_z, body_aabb.end.y + 0.5)
+			var ry := _sample_strut_deck_y(triangles, center_x + strut_half_x, candidate_z, body_aabb.end.y + 0.5)
+			if not is_nan(ly) and not is_nan(ry):
+				var avg_y := (ly + ry) * 0.5
+				if avg_y >= min_deck_y and avg_y <= max_allowed_deck_y:
+					var score := avg_y - z_off * 0.12
+					if score > best_score:
+						best_score = score
+						wing_z = candidate_z
+						left_deck_y = ly
+						right_deck_y = ry
+
+		if is_nan(left_deck_y):
+			left_deck_y = body_aabb.position.y + body_aabb.size.y * 0.55
+		if is_nan(right_deck_y):
+			right_deck_y = left_deck_y
+
+		var max_deck_y := maxf(left_deck_y, right_deck_y)
+		var wing_y := minf(max_deck_y + 0.20, body_aabb.end.y + 0.10)
+		wing_y = maxf(wing_y, max_deck_y + 0.15)
+
 		var wing := MeshInstance3D.new()
+		wing.name = "RearWing"
 		var wm := BoxMesh.new()
-		wm.size = Vector3(width * 0.95, 0.08, 0.28)
+		wm.size = Vector3(wing_width, 0.055, 0.26)
 		wing.mesh = wm
-		wing.position = Vector3(body_aabb.get_center().x, wing_y, wing_z)
+		wing.position = Vector3(center_x, wing_y, wing_z)
 		wing.material_override = mat
 		root.add_child(wing)
-		for sx in [-0.36, 0.36]:
+
+		# Endplates on the wing tips
+		for side_sign: float in [-1.0, 1.0]:
+			var plate := MeshInstance3D.new()
+			plate.name = "WingEndplate"
+			var pm := BoxMesh.new()
+			pm.size = Vector3(0.03, 0.13, 0.30)
+			plate.mesh = pm
+			plate.position = Vector3(center_x + side_sign * (wing_width * 0.5 + 0.01), wing_y - 0.01, wing_z)
+			plate.material_override = mat
+			root.add_child(plate)
+
+		var strut_specs := [
+			{"x": center_x - strut_half_x, "deck_y": left_deck_y},
+			{"x": center_x + strut_half_x, "deck_y": right_deck_y},
+		]
+		for spec in strut_specs:
+			var deck_y: float = float(spec["deck_y"])
+			# Embed strut base 0.025m into the trunk deck so there is zero hairline gap.
+			var strut_bottom := deck_y - 0.025
+			var strut_top := wing_y
+			var strut_h := maxf(0.08, strut_top - strut_bottom)
 			var strut := MeshInstance3D.new()
+			strut.name = "WingStrut"
 			var sm := BoxMesh.new()
-			sm.size = Vector3(0.05, 0.22, 0.12)
+			sm.size = Vector3(0.045, strut_h, 0.12)
 			strut.mesh = sm
-			strut.position = Vector3(body_aabb.get_center().x + sx * width, wing_y - 0.11, wing_z)
+			strut.position = Vector3(float(spec["x"]), (strut_top + strut_bottom) * 0.5, wing_z)
 			strut.material_override = mat
 			root.add_child(strut)
+
+	# Side skirts & rear diffuser (Kit 3 Track Kit)
+	if kit_idx == 3:
+		_add_track_skirts_and_diffuser(root, mat, body_aabb, triangles, wheel_aabbs, center_x, width)
+
+
+static func _add_track_skirts_and_diffuser(
+	root: Node3D,
+	mat: StandardMaterial3D,
+	body_aabb: AABB,
+	triangles: PackedVector3Array,
+	wheel_aabbs: Array[AABB],
+	center_x: float,
+	width: float
+) -> void:
+	var rear_wheel_front_z := -INF
+	var front_wheel_rear_z := INF
+	for wa in wheel_aabbs:
+		if wa.get_center().z < body_aabb.get_center().z:
+			rear_wheel_front_z = maxf(rear_wheel_front_z, wa.end.z)
+		else:
+			front_wheel_rear_z = minf(front_wheel_rear_z, wa.position.z)
+
+	if not is_inf(rear_wheel_front_z) and not is_inf(front_wheel_rear_z):
+		var skirt_len := (front_wheel_rear_z - rear_wheel_front_z) - 0.14
+		if skirt_len > 0.5:
+			var skirt_z := (front_wheel_rear_z + rear_wheel_front_z) * 0.5
+			var half_w := body_aabb.size.x * 0.45
+			for side_sign: float in [-1.0, 1.0]:
+				var sx := center_x + side_sign * half_w
+				var hit_y := _raycast_body_y(triangles, center_x + side_sign * (half_w * 0.85), skirt_z, body_aabb.position.y - 0.5, 1.0)
+				if is_nan(hit_y):
+					hit_y = body_aabb.position.y + 0.03
+				var skirt := MeshInstance3D.new()
+				skirt.name = "SideSkirt"
+				var sm := BoxMesh.new()
+				sm.size = Vector3(0.08, 0.045, skirt_len)
+				skirt.mesh = sm
+				skirt.position = Vector3(sx, hit_y - 0.008, skirt_z)
+				skirt.material_override = mat
+				root.add_child(skirt)
+
+	# Rear diffuser tucked under rear bumper
+	var diff_z := body_aabb.position.z + 0.12
+	var diff_y := INF
+	for sx: float in [-0.22, 0.0, 0.22]:
+		var hit_y := _raycast_body_y(triangles, center_x + sx * width, diff_z, body_aabb.position.y - 0.5, 1.0)
+		if not is_nan(hit_y):
+			diff_y = minf(diff_y, hit_y)
+	if is_inf(diff_y):
+		diff_y = body_aabb.position.y + 0.05
+	var diff_w := clampf(body_aabb.size.x * 0.50, 0.82, 1.15)
+	var diff := MeshInstance3D.new()
+	diff.name = "RearDiffuser"
+	var dm := BoxMesh.new()
+	dm.size = Vector3(diff_w, 0.05, 0.22)
+	diff.mesh = dm
+	diff.position = Vector3(center_x, diff_y - 0.01, diff_z)
+	diff.material_override = mat
+	root.add_child(diff)
+
+
+static func _sample_strut_deck_y(triangles: PackedVector3Array, x: float, z: float, y_start: float) -> float:
+	var min_hit := INF
+	for dz: float in [-0.04, 0.0, 0.04]:
+		var hy := _raycast_body_y(triangles, x, z + dz, y_start, -1.0)
+		if not is_nan(hy):
+			min_hit = minf(min_hit, hy)
+	return NAN if is_inf(min_hit) else min_hit
+
+
+static func _raycast_body_y(triangles: PackedVector3Array, x: float, z: float, y_start: float, dir_y: float) -> float:
+	var from := Vector3(x, y_start, z)
+	var dir := Vector3(0.0, dir_y, 0.0)
+	var best_y := -INF if dir_y < 0.0 else INF
+	var found := false
+	var count := triangles.size()
+	var i := 0
+	while i + 2 < count:
+		var hit: Variant = Geometry3D.ray_intersects_triangle(from, dir, triangles[i], triangles[i + 1], triangles[i + 2])
+		if hit != null:
+			var hy: float = (hit as Vector3).y
+			if dir_y < 0.0:
+				best_y = maxf(best_y, hy)
+			else:
+				best_y = minf(best_y, hy)
+			found = true
+		i += 3
+	return best_y if found else NAN
+
+
+static func _collect_body_geometry(car_root: Node3D) -> Dictionary:
+	var body_aabb := AABB()
+	var has_any := false
+	var triangles := PackedVector3Array()
+	var wheels: Array[AABB] = []
+	for obj in car_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := obj as MeshInstance3D
+		if mi.mesh == null or _is_custom_addon(mi):
+			continue
+		var xf := _relative_transform(car_root, mi)
+		var wa := _transformed_aabb(xf, mi.mesh.get_aabb())
+		if _has_wheel_ancestor(mi) or _name_is_wheel(mi.name):
+			wheels.append(wa)
+			continue
+		body_aabb = wa if not has_any else body_aabb.merge(wa)
+		has_any = true
+		for s in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(s)
+			if arrays.size() <= Mesh.ARRAY_VERTEX or arrays[Mesh.ARRAY_VERTEX] == null:
+				continue
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			if arrays.size() > Mesh.ARRAY_INDEX and arrays[Mesh.ARRAY_INDEX] != null:
+				var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				var j := 0
+				while j + 2 < idx.size():
+					triangles.append(xf * verts[idx[j]])
+					triangles.append(xf * verts[idx[j + 1]])
+					triangles.append(xf * verts[idx[j + 2]])
+					j += 3
+			else:
+				var j := 0
+				while j + 2 < verts.size():
+					triangles.append(xf * verts[j])
+					triangles.append(xf * verts[j + 1])
+					triangles.append(xf * verts[j + 2])
+					j += 3
+	return {"aabb": body_aabb, "triangles": triangles, "wheels": wheels}
+
+
+static func _relative_transform(ancestor: Node3D, node: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = node
+	while cur != null and cur != ancestor:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
 
 
 static func _clear_rim_details(car_root: Node3D) -> void:
